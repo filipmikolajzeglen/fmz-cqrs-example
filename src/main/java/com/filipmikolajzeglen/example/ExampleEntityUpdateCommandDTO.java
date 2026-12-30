@@ -1,15 +1,29 @@
 package com.filipmikolajzeglen.example;
 
 import com.filipmikolajzeglen.cqrs.core.Command;
+import com.filipmikolajzeglen.values.Input;
+import lombok.Builder;
 import lombok.Getter;
-import lombok.RequiredArgsConstructor;
+import lombok.NonNull;
+import lombok.extern.jackson.Jacksonized;
 
 @Getter
-@RequiredArgsConstructor
+@Jacksonized
+@Builder(setterPrefix = "with")
 public final class ExampleEntityUpdateCommandDTO extends Command<ExampleEntityDTO>
 {
-   private final long id;
-   private final String label;
-   private final int minutes;
-   private final boolean active;
+   @NonNull
+   private final Long id;
+   @NonNull
+   @Builder.Default
+   private final Input<String> label = Input.omitted();
+   @NonNull
+   @Builder.Default
+   private final Input<Integer> minutes = Input.omitted();
+   @NonNull
+   @Builder.Default
+   private final Input<Boolean> active = Input.omitted();
+   @NonNull
+   @Builder.Default
+   private final Input<String> description = Input.omitted();
 }

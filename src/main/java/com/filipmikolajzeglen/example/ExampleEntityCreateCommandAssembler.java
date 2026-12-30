@@ -10,6 +10,6 @@ record ExampleEntityCreateCommandAssembler(ExampleEntityDTOAssembler resultAssem
    @Override
    public ExampleEntityCreateCommand assemble(ExampleEntityCreateCommandDTO dto)
    {
-      return new ExampleEntityCreateCommand(dto.getLabel(), dto.getMinutes(), dto.isActive());
+      return new ExampleEntityCreateCommand(dto.getLabel(), dto.getMinutes(), dto.getActive());
    }
 }

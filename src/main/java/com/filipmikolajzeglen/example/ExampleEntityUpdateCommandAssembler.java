@@ -10,6 +10,7 @@ record ExampleEntityUpdateCommandAssembler(ExampleEntityDTOAssembler resultAssem
    @Override
    public ExampleEntityUpdateCommand assemble(ExampleEntityUpdateCommandDTO dto)
    {
-      return new ExampleEntityUpdateCommand(dto.getId(), dto.getLabel(), dto.getMinutes(), dto.isActive());
+      return new ExampleEntityUpdateCommand(
+            dto.getId(), dto.getLabel(), dto.getMinutes(), dto.getActive(), dto.getDescription());
    }
 }

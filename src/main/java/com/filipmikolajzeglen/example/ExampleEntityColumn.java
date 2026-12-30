@@ -9,7 +9,8 @@ public enum ExampleEntityColumn
    ID(ExampleEntity::getId),
    LABEL(ExampleEntity::getLabel),
    MINUTES(ExampleEntity::getMinutes),
-   ACTIVE(ExampleEntity::getActive);
+   ACTIVE(ExampleEntity::getActive),
+   DESCRIPTION(ExampleEntity::getDescription);
 
    final Getter<ExampleEntity, ?> getter;
 }

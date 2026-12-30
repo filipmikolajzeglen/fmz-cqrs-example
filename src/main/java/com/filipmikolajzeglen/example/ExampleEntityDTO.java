@@ -11,4 +11,5 @@ public final class ExampleEntityDTO
    private String label;
    private Integer minutes;
    private Boolean active;
+   private String description;
 }

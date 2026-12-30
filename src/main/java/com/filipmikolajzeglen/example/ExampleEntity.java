@@ -1,5 +1,6 @@
 package com.filipmikolajzeglen.example;
 
+import com.filipmikolajzeglen.values.Input;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -19,15 +20,22 @@ public class ExampleEntity
    private String label;
    private Integer minutes;
    private Boolean active;
+   private String description;
 
    protected ExampleEntity() {}
 
    ExampleEntity(String label, int minutes, boolean active)
    {
-      update(label, minutes, active);
+      setRequiredFields(label, minutes, active);
    }
 
-   void update(String label, int minutes, boolean active)
+   void update(Input<String> label, Input<Integer> minutes, Input<Boolean> active, Input<String> description)
+   {
+      setRequiredFields(label.orNotNull(this.label), minutes.orNotNull(this.minutes), active.orNotNull(this.active));
+      description.ifSupplied(value -> this.description = value);
+   }
+
+   private void setRequiredFields(String label, int minutes, boolean active)
    {
       if (label == null || label.isBlank() || minutes <= 0)
       {

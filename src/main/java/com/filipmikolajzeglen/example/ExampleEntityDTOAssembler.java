@@ -13,6 +13,7 @@ final class ExampleEntityDTOAssembler extends StandardMapper<ExampleEntity, Exam
             .from(ExampleEntity::getLabel).sortableAs("label").to(ExampleEntityDTO::setLabel)
             .from(ExampleEntity::getMinutes).sortableAs("minutes").to(ExampleEntityDTO::setMinutes)
             .from(ExampleEntity::getActive).sortableAs("active").to(ExampleEntityDTO::setActive)
+            .from(ExampleEntity::getDescription).sortableAs("description").to(ExampleEntityDTO::setDescription)
             .ignore(ExampleEntity::getVersion));
    }
 }

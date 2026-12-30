@@ -2,23 +2,35 @@
 
 Jedna encja, dwie komendy i jedno zapytanie. Kod wywołań jest w [ExampleEntityUsage.java](src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java). [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) uruchamia te przykłady na PostgreSQL i sprawdza SQL.
 
+## Konwencja argumentów
+
+Typy `Input` i `Choice` pochodzą z pakietu `com.filipmikolajzeglen.values`. Assembler wejścia przekazuje intencję wywołującego do operacji wewnętrznej.
+
+| Pole | Pominięcie | Wartość podana |
+| --- | --- | --- |
+| `Choice<Boolean> active` przy tworzeniu | `Choice.useDefault()` pozwala komendzie ustawić `true` | `Choice.of(false)` tworzy nieaktywną encję |
+| `Input<String> description` przy zmianie | `Input.omitted()` zachowuje opis | `Input.of("Opis")` ustawia opis, `Input.of(null)` go usuwa |
+| `Input<Boolean> active` w zapytaniu | Brak filtra | `Input.of(false)` wybiera tylko nieaktywne rekordy |
+
+Identyfikator aktualizacji jest wymagany. Jawny `null` w `label`, `minutes` lub `active` jest niedozwolony przy zapisie. Do odczytu z wynikiem 0..1 użyj `ResultStrategy.optional()`. Zwróci `java.util.Optional`.
+
 ## Pełna encja albo wybrane kolumny
 
 ```java
 var full = ExampleEntityQuery.builder()
-      .withActive(true)
+      .withActive(Input.of(true))
       .build();
 
 var partial = ExampleEntityQuery.builder()
-      .withActive(true)
-      .withColumns(List.of(ExampleEntity::getLabel, ExampleEntity::getMinutes))
+      .withActive(Input.of(true))
+      .withColumns(Input.of(List.of(ExampleEntity::getLabel, ExampleEntity::getMinutes)))
       .build();
 
 var entities = dispatcher.perform(full, ResultStrategy.all());
 var rows = dispatcher.perform(partial, ResultStrategy.all());
 ```
 
-[ExampleEntityQuery](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQuery.java) przechowuje `id`, `active` i `columns`. Konstruktor kopiuje przekazane kolumny. Pole `columns` ma typ `Optional<Collection<Getter<ExampleEntity, ?>>>`. Getter wskazuje właściwość encji i pozwala łączyć pola różnych typów w jednym zapytaniu.
+[ExampleEntityQuery](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQuery.java) przechowuje `id`, `active` i `columns`. Konstruktor kopiuje przekazane kolumny. Pole `columns` ma typ `Input<Collection<Getter<ExampleEntity, ?>>>`. Getter wskazuje właściwość encji i pozwala łączyć pola różnych typów w jednym zapytaniu.
 
 ```java
 var query = DatabaseQuery.builder(ExampleEntity.class)
@@ -33,27 +45,34 @@ return context.perform(query, resultStrategy);
 
 | Wybór kolumn | Wynik |
 |---|---|
-| Pominięte `withColumns` lub `withColumns(List.of())` | Pełna encja JPA. |
-| `withColumns(List.of(ExampleEntity::getLabel, ExampleEntity::getMinutes))` | SQL pobiera `label` i `minutes`. Pozostałe pola są `null`. |
+| Pominięte `withColumns` lub `withColumns(Input.of(List.of()))` | Pełna encja JPA. |
+| `withColumns(Input.of(List.of(ExampleEntity::getLabel, ExampleEntity::getMinutes)))` | SQL pobiera `label` i `minutes`. Pozostałe pola są `null`. |
 | Powtórzenie pola | Błąd przed wysłaniem SQL. |
 
-Dla stałego wyboru użyj `.select(ExampleEntity::getLabel, ExampleEntity::getMinutes)` albo `.select(getters)` z niepustą kolekcją. Dla opcjonalnego wyboru `.optionally().columns(columns)` pomija brak wartości i pustą kolekcję. `.select(columns)` przyjmuje również `Optional` z tym samym zachowaniem. Jeżeli ten sam builder ma już ograniczenie, pominięcie zachowuje je. Do jego usunięcia służy `selectAll()`. Częściowa encja jest przeznaczona wyłącznie do odczytu. Pola mogą nadal służyć do filtrowania i sortowania, nawet jeśli ich wartości nie są pobierane.
+Dla stałego wyboru użyj `.select(ExampleEntity::getLabel, ExampleEntity::getMinutes)` albo `.select(getters)` z niepustą kolekcją. Dla opcjonalnego wyboru `.optionally().columns(columns)` pomija brak wartości i pustą kolekcję. `Input.of(null)` jest błędem dla kolekcji kolumn. Przy porównaniu `equalTo` taki argument oznacza SQL `IS NULL`. Jeżeli ten sam builder ma już ograniczenie, pominięcie zachowuje je. Do jego usunięcia służy `selectAll()`. Częściowa encja jest przeznaczona wyłącznie do odczytu. Pola mogą nadal służyć do filtrowania i sortowania, nawet jeśli ich wartości nie są pobierane.
 
 ## DTO i assemblery
 
 ```java
-var created = dispatcher.execute(new ExampleEntityCreateCommandDTO("A", 15, true));
-var updated = dispatcher.execute(new ExampleEntityUpdateCommandDTO(created.getId(), "B", 30, false));
+var created = dispatcher.execute(ExampleEntityCreateCommandDTO.builder()
+      .withLabel("A").withMinutes(15).build());
+
+var updated = dispatcher.execute(ExampleEntityUpdateCommandDTO.builder()
+      .withId(created.getId())
+      .withMinutes(Input.of(30))
+      .withActive(Input.of(false))
+      .withDescription(Input.of("Opis"))
+      .build());
 
 var query = ExampleEntityQueryDTO.builder()
-      .withActive(false)
-      .withColumns(List.of(ExampleEntityColumn.LABEL, ExampleEntityColumn.MINUTES))
+      .withActive(Input.of(false))
+      .withColumns(Input.of(List.of(ExampleEntityColumn.LABEL, ExampleEntityColumn.MINUTES)))
       .build();
 
 var rows = dispatcher.perform(query, ResultStrategy.all());
 ```
 
-[ExampleEntityQueryAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQueryAssembler.java) zmienia publiczne nazwy na gettery encji. [ExampleEntityDTOAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityDTOAssembler.java) używa `StandardMapper` i jest wspólny dla odczytu oraz obu komend. DTO ma pola typu `Boolean` i `Integer`, więc pominięte pole ma wartość `null` i można je odróżnić od `false` lub `0`. Model DTO ma stały zestaw pól. Serializacja JSON pozostaje po stronie aplikacji.
+[ExampleEntityQueryAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQueryAssembler.java) zmienia publiczne nazwy na gettery encji. [ExampleEntityDTOAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityDTOAssembler.java) używa `StandardMapper` i jest wspólny dla odczytu oraz obu komend. DTO ma pola typu `Boolean` i `Integer`, więc pominięte pole ma wartość `null` i można je odróżnić od `false` lub `0`. Model DTO ma stały zestaw pól. Przy odczycie sam wynik DTO nie rozróżnia pominiętej kolumny od SQL `NULL`.
 
 | Operacja autonomiczna | Assembler wejścia | Co się dzieje |
 |---|---|---|
@@ -63,6 +82,22 @@ var rows = dispatcher.perform(query, ResultStrategy.all());
 
 [ExampleEntity](src/main/java/com/filipmikolajzeglen/example/ExampleEntity.java) pilnuje niepustej etykiety i dodatniej liczby minut przy tworzeniu i zmianie. `@Version` chroni zapis przy równoczesnej modyfikacji. Spring rejestruje assemblery dzięki `@Component` i `@EnableCqrs`. Komendy implementują `execute`, a zapytanie `perform`.
 
+## JSON komendy częściowej aktualizacji
+
+Spring Boot rejestruje moduł Jacksona dostarczony przez `@EnableCqrs`. Test odczytuje poniższe postacie DTO, przekazuje je do dispatchera i sprawdza wynik w PostgreSQL.
+
+```json
+{"id":1,"minutes":{"value":30}}
+```
+
+Powyższa komenda zachowa poprzedni opis. Kolejna wyczyści sam opis.
+
+```json
+{"id":1,"description":{"value":null}}
+```
+
+`"description":{}` oznacza pominięcie pola. Surowe `"description":null` jest niepoprawne, ponieważ DTO wymaga kontenera.
+
 ## Uruchomienie
 
 Przygotuj JDK 21, Maven, Docker oraz `fmz-parent:2.0.4`. Po zainstalowaniu bieżących bibliotek FMZ uruchom w katalogu projektu `mvn clean test`. Testcontainers tworzy osobny kontener PostgreSQL 16.
@@ -70,7 +105,7 @@ Przygotuj JDK 21, Maven, Docker oraz `fmz-parent:2.0.4`. Po zainstalowaniu bież
 Jeżeli budujesz biblioteki od początku z sąsiednich katalogów, w PowerShellu użyj poniższych poleceń.
 
 ```powershell
-foreach ($project in 'fmz-cqrs-core','fmz-cqrs-persistence','fmz-cqrs-spring','fmz-assemblers') {
+foreach ($project in 'fmz-values','fmz-cqrs-core','fmz-cqrs-persistence','fmz-cqrs-spring','fmz-assemblers') {
     mvn -f "../$project/pom.xml" clean install
     if ($LASTEXITCODE -ne 0) { throw "Nie udało się zbudować $project" }
 }
