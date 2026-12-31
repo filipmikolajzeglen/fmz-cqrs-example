@@ -1,4 +1,9 @@
 package com.filipmikolajzeglen.example;
 
-/** A snapshot for notification listeners. No managed entity crosses the transaction boundary. */
-public record ExampleEntityCreatedEvent(ExampleEntityId id) {}
+import java.util.UUID;
+
+/** A receiver can use messageId to deduplicate attempts, even after a restart. */
+public record ExampleEntityCreatedEvent(UUID messageId, ExampleEntityId id)
+{
+   static final String TOPIC = "example-entity.created.v1";
+}

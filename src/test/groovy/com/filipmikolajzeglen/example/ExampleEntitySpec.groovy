@@ -12,6 +12,9 @@ import com.filipmikolajzeglen.cqrs.core.CommandRollbackException
 import com.filipmikolajzeglen.cqrs.core.Dispatcher
 import com.filipmikolajzeglen.cqrs.core.Order
 import com.filipmikolajzeglen.cqrs.core.ResultStrategy
+import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxSender
+import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxSettings
+import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxWorker
 import com.filipmikolajzeglen.values.Choice
 import com.filipmikolajzeglen.values.Input
 import com.filipmikolajzeglen.values.InvalidValueException
@@ -40,6 +43,7 @@ class ExampleEntitySpec extends Specification {
    @Shared Dispatcher dispatcher
    @Shared ExampleEntityUsage client
    @Shared Notifications notifications
+   @Shared OutboxWorker worker
 
    static class Notifications {
       List<ExampleEntityCreatedEvent> delivered = []
@@ -74,11 +78,13 @@ class ExampleEntitySpec extends Specification {
             'spring.datasource.username=' + postgres.username,
             'spring.datasource.password=' + postgres.password,
             'spring.jpa.hibernate.ddl-auto=create-drop',
+            'fmz.cqrs.outbox.enabled=false',
             'spring.jpa.properties.hibernate.session_factory.statement_inspector=' + Statements.name
       ).applyTo(spring)
       spring.register(ExampleConfiguration, MappingFailureCommandAssembler, Notifications)
       spring.refresh()
       notifications = spring.getBean(Notifications)
+      worker = new OutboxWorker(spring.getBean(EntityManagerFactory), spring.getBean(OutboxSender), OutboxSettings.DEFAULT)
       mapper = spring.getBean(ObjectMapper)
       dispatcher = spring.getBean(Dispatcher)
       client = new ExampleEntityUsage(dispatcher)
@@ -87,11 +93,16 @@ class ExampleEntitySpec extends Specification {
    def setup() {
       notifications.delivered.clear()
       notifications.onDelivery = null
-      spring.getBean(JdbcTemplate).execute('truncate example_entity')
+      spring.getBean(JdbcTemplate).execute('truncate example_entity, fmz_outbox')
       Statements.sql.clear()
    }
 
+   private long messageCount() {
+      spring.getBean(JdbcTemplate).queryForObject('select count(*) from fmz_outbox', Long)
+   }
+
    def cleanupSpec() {
+      worker?.close()
       spring.close()
       postgres.stop()
    }
@@ -520,6 +531,7 @@ class ExampleEntitySpec extends Specification {
       then:
       def error = thrown(IllegalStateException)
       error.message == 'Mapping failed, transaction active = true'
+      messageCount() == 0
       notifications.delivered.empty
       Statements.sql.any { it.startsWith('insert into example_entity') }
       spring.getBean(JdbcTemplate).queryForObject('select count(*) from example_entity', Long) == 0L
@@ -536,6 +548,8 @@ class ExampleEntitySpec extends Specification {
       then:
       def error = thrown(IllegalStateException)
       error.message == 'Mapping failed, transaction active = false'
+      messageCount() == 1
+      worker.dispatchPending() == 1
       notifications.delivered.size() == 1
       spring.getBean(JdbcTemplate).queryForObject('select count(*) from example_entity', Long) == 1L
    }
@@ -573,6 +587,7 @@ class ExampleEntitySpec extends Specification {
       def failure = thrown(CommandRollbackException)
       failure.cause.is(outer.caught)
       failure.cause.message == 'Mapping failed, transaction active = true'
+      messageCount() == 0
       notifications.delivered.empty
       Statements.sql.count { it.startsWith('insert into example_entity') } == 2
       spring.getBean(JdbcTemplate).queryForObject('select count(*) from example_entity', Long) == 0L
@@ -589,6 +604,7 @@ class ExampleEntitySpec extends Specification {
       then:
       outer.caught instanceof ConstraintViolationException
       result.label == 'Fallback'
+      worker.dispatchPending() == 1
       notifications.delivered*.id == [result.id]
       spring.getBean(JdbcTemplate).queryForObject('select label from example_entity', String) == 'Fallback'
    }
@@ -651,22 +667,54 @@ class ExampleEntitySpec extends Specification {
       def saved = create('Visible')
 
       then:
-      notifications.delivered == [new ExampleEntityCreatedEvent(saved.id)]
+      notifications.delivered.empty
+      messageCount() == 1
+      worker.dispatchPending() == 1
+      notifications.delivered*.id == [saved.id]
+      notifications.delivered.first().messageId().toString() == spring.getBean(JdbcTemplate).queryForObject('select id from fmz_outbox', String)
+      worker.dispatchPending() == 0
       labels == ['Visible']
    }
 
-   def 'a notification failure is distinct from a failed create and must not trigger another insert'() {
+   def 'a failed delivery is persisted for retry and never repeats the create command'() {
       given:
-      def unavailable = new IllegalStateException('delivery unavailable')
-      notifications.onDelivery = { throw unavailable }
+      notifications.onDelivery = { throw new IllegalStateException('delivery unavailable') }
 
       when:
-      create('Committed')
+      def saved = create('Committed')
+
+      then:
+      saved.id
+      worker.dispatchPending() == 1
+      notifications.delivered.size() == 1
+      spring.getBean(JdbcTemplate).queryForObject('select label from example_entity', String) == 'Committed'
+      spring.getBean(JdbcTemplate).queryForObject(
+            'select attempts from fmz_outbox where sent_at is null and last_error_type is not null', Integer) == 1
+   }
+
+   def 'an optional afterCommit hook can still fail after the durable message commits'() {
+      given:
+      def failure = new IllegalStateException('in-memory notification failed')
+
+      when:
+      dispatcher.execute(new VolatileNotificationCommand(failure: failure))
 
       then:
       def error = thrown(AfterCommitException)
-      error.cause.is(unavailable)
+      error.cause.is(failure)
+      messageCount() == 1
+      worker.dispatchPending() == 1
       notifications.delivered.size() == 1
-      spring.getBean(JdbcTemplate).queryForObject('select label from example_entity', String) == 'Committed'
+   }
+
+   static class VolatileNotificationCommand extends AutonomousCommand<Void> {
+      RuntimeException failure
+
+      protected Void execute(AutonomousCommandContext context) {
+         context.execute(ExampleEntityCreateCommandDTO.builder()
+               .withLabel('Committed').withMinutes(new ExampleMinutes(5)).build())
+         context.afterCommit { throw failure }
+         return null
+      }
    }
 }

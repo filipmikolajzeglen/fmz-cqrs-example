@@ -153,20 +153,22 @@ Each call for a cursor page is a separate read unless the caller supplies a wide
 2. A blank label fails validation before the inner command enters its transaction interceptor. `RecoverCommand` can catch the validation error and commit the fallback.
 3. `StaleUpdateCommand` loads a row and a second connection commits a competing change. Hibernate detects the stale `@Version` during commit. The caller receives Spring’s `OptimisticLockingFailureException` and the competing change stays in the database.
 
-## Publish an event after the insert commits
+## Transactional outbox
 
-[ExampleEntityCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java) receives Spring’s `ApplicationEventPublisher`. The create command carries only validated input. The public `dispatcher.execute(createDTO)` call stays the same.
+[ExampleEntityCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java) writes the entity and its notification in one transaction. The public `dispatcher.execute(createDTO)` call stays the same. A successful return means both rows committed when the command owns the transaction. Delivery happens separately.
 
 ```java
 var entity = context.execute(DatabaseCommand.create(command.newEntity()));
-var event = new ExampleEntityCreatedEvent(new ExampleEntityId(entity.getId()));
-context.afterCommit(() -> events.publishEvent(event));
+context.execute(EnqueueMessageCommand.of(ExampleEntityCreatedEvent.TOPIC, entity.getId().toString()));
 return entity;
 ```
 
-The [event](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreatedEvent.java) contains an immutable ID. The assembler still maps the result inside the transaction. If mapping or commit fails, no event is sent. On success a local Spring listener can notify an external service. The test listener uses a separate PostgreSQL connection to verify that the row is already visible. No network service is required.
+The message uses topic `example-entity.created.v1` and the decimal entity ID as its payload. The [sender](src/main/java/com/filipmikolajzeglen/example/ExampleEntityOutboxSender.java) publishes an [event](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreatedEvent.java) with the stable message UUID and entity ID. This example uses synchronous Spring listeners. In production, pass the UUID as an idempotency key and wait for an acknowledgement from the external system. Throw on failure so the worker can retry.
 
-A synchronous listener exception reaches the commit caller as `AfterCommitException`. The insert has committed and later actions are skipped. Retry only the failed notification when appropriate. For durable delivery, store an outbox message in the original transaction and send it separately.
+[fmz-example.properties](src/main/resources/fmz-example.properties) loads `classpath:fmz/outbox.sql` and enables automatic delivery. In a deployed service install the schema through migrations. The default worker polls every second, retries indefinitely with delays capped at five minutes and retains sent rows. A process crash can cause redelivery. Deduplicate by `messageId`. See [settings and recovery](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence#transactional-outbox).
+
+- [OutboxDeliverySpec](src/test/groovy/com/filipmikolajzeglen/example/OutboxDeliverySpec.groovy) restarts Spring against the same PostgreSQL database after the first failed attempt. The third attempt succeeds automatically with the original ID and one business insert.
+- [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) disables scheduling and dispatches manually to check rollback, visibility from a second connection and delivery failure. A failed result assembler leaves no outbox row. A failed `afterCommit` callback cannot undo a previously committed message.
 
 ## Transaction checks in this example
 

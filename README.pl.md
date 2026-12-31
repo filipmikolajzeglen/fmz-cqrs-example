@@ -161,20 +161,22 @@ Każde wywołanie pobierające stronę kursorową jest osobnym odczytem, o ile w
 2. Walidacja odrzuca pustą etykietę przed wejściem do interceptora transakcyjnego komendy wewnętrznej. `RecoverCommand` może obsłużyć błąd walidacji i zatwierdzić zapis zastępczy.
 3. `StaleUpdateCommand` wczytuje rekord, a drugie połączenie zatwierdza konkurencyjną zmianę. Hibernate wykrywa nieaktualną wartość `@Version` podczas zatwierdzania transakcji. Wywołujący otrzymuje `OptimisticLockingFailureException` ze Springa. W bazie pozostaje zmiana z drugiego połączenia.
 
-## Publikacja zdarzenia po zatwierdzeniu zapisu
+## Transactional Outbox
 
-[ExampleEntityCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java) otrzymuje od Springa `ApplicationEventPublisher`. Komenda tworzenia zawiera wyłącznie dane wejściowe podlegające walidacji. Publiczne wywołanie `dispatcher.execute(createDTO)` pozostaje bez zmian.
+[ExampleEntityCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java) zapisuje encję i jej powiadomienie w jednej transakcji. Wywołanie `dispatcher.execute(createDTO)` pozostaje bez zmian. Gdy komenda otwiera transakcję, pomyślny powrót oznacza zatwierdzenie obu rekordów. Wysyłka odbywa się osobno.
 
 ```java
 var entity = context.execute(DatabaseCommand.create(command.newEntity()));
-var event = new ExampleEntityCreatedEvent(new ExampleEntityId(entity.getId()));
-context.afterCommit(() -> events.publishEvent(event));
+context.execute(EnqueueMessageCommand.of(ExampleEntityCreatedEvent.TOPIC, entity.getId().toString()));
 return entity;
 ```
 
-[Zdarzenie](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreatedEvent.java) zawiera niezmienny identyfikator. Assembler nadal mapuje wynik w transakcji. Po błędzie mapowania lub zatwierdzenia zdarzenie nie zostanie wysłane. Po sukcesie lokalny odbiorca Springa może powiadomić zewnętrzną usługę. Odbiorca testowy sprawdza widoczność rekordu na drugim połączeniu z PostgreSQL. Przykład nie wymaga zewnętrznej usługi powiadomień.
+Temat wiadomości to `example-entity.created.v1`, a treścią jest dziesiętny zapis identyfikatora encji. [Nadawca](src/main/java/com/filipmikolajzeglen/example/ExampleEntityOutboxSender.java) publikuje [zdarzenie](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreatedEvent.java) ze stałym UUID wiadomości i identyfikatorem encji. Przykład korzysta z synchronicznych odbiorców Springa. W produkcji przekaż UUID jako klucz idempotencji i poczekaj na potwierdzenie systemu zewnętrznego. W razie błędu zgłoś wyjątek, aby proces wysyłający ponowił próbę.
 
-Wyjątek synchronicznego odbiorcy trafia do kodu zatwierdzającego transakcję jako `AfterCommitException`. Rekord jest już zapisany, a kolejne akcje zostają pominięte. W razie potrzeby ponów tylko nieudaną wysyłkę. Jeśli wiadomość musi przetrwać awarię procesu, zapisz ją w tabeli outbox w pierwotnej transakcji i wyślij osobno.
+[fmz-example.properties](src/main/resources/fmz-example.properties) ładuje `classpath:fmz/outbox.sql` i włącza automatyczną wysyłkę. We wdrażanej usłudze przygotuj schemat przez migracje. Domyślnie proces sprawdza tabelę co sekundę, ponawia wysyłkę bez limitu z odstępem rosnącym do pięciu minut i zachowuje wysłane rekordy. Po awarii wiadomość może trafić do odbiorcy ponownie. Rozpoznawaj duplikaty po `messageId`. Zobacz [ustawienia i wznawianie wysyłki](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/README.pl.md#transactional-outbox).
+
+- [OutboxDeliverySpec](src/test/groovy/com/filipmikolajzeglen/example/OutboxDeliverySpec.groovy) po pierwszej nieudanej próbie uruchamia Springa ponownie na tej samej bazie PostgreSQL. Trzecia próba udaje się automatycznie. ID pozostaje takie samo, a encja powstaje raz.
+- [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) wyłącza harmonogram i uruchamia wysyłkę ręcznie, aby sprawdzić wycofanie transakcji, widoczność danych z drugiego połączenia i błąd wysyłki. Po błędzie assemblera wyniku w tabeli outbox nie pozostaje rekord. Błąd akcji `afterCommit` nie cofnie już zatwierdzonej wiadomości.
 
 ## Kontrola transakcji w przykładzie
 
