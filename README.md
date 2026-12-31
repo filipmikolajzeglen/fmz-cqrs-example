@@ -166,7 +166,7 @@ return dispatcher.withContext(execution).execute(command);
 
 [ExampleEntityContext](src/main/java/com/filipmikolajzeglen/example/ExampleEntityContext.java) declares `CORRELATION_ID` with `ContextKey.forAfterCommit`. When the key is present, [ExampleEntityCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java) reads it from `ExecutionContextProvider.current()` in the callback and publishes a local Spring [ExampleEntityCreationReceipt](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreationReceipt.java). Rollback, including a failure in the result assembler, discards the callback and the Outbox write.
 
-The local receipt has no delivery retries. The durable `ExampleEntityCreatedEvent` keeps its v1 payload and independent message ID. FMZ does not automatically forward execution metadata to the Outbox, Kafka or Inbox.
+The local receipt has no delivery retries. The durable `ExampleEntityCreatedEvent` keeps its v1 payload and independent message ID. The Outbox has a separate export policy.
 
 ## Transactional outbox
 
@@ -179,6 +179,22 @@ return entity;
 ```
 
 [ExampleEntityCreatedEvent](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreatedEvent.java) keeps the original `example-entity.created.v1` topic and numeric JSON payload. The stable UUID travels in the envelope. Pending v1 messages can still be consumed. The [sender](src/main/java/com/filipmikolajzeglen/example/ExampleEntityOutboxSender.java) uses synchronous Spring events as a local transport.
+
+### Correlation after restart
+
+[ExampleConfiguration](src/main/java/com/filipmikolajzeglen/example/ExampleConfiguration.java) selects the same key used by `createWithCorrelation` for durable delivery.
+
+```java
+@Bean
+OutboxContext outboxContext()
+{
+   return OutboxContext.of(ExampleEntityContext.CORRELATION_ID);
+}
+```
+
+The example writes `correlationId` to `fmz_outbox.metadata_json` in the same transaction as the entity. [ExampleEntityOutboxSender](src/main/java/com/filipmikolajzeglen/example/ExampleEntityOutboxSender.java) forwards the entire envelope to local Spring listeners. `message.metadata().get("correlationId")` contains the original UUID as text on every retry. A call without that key writes SQL `NULL` and delivers an empty map. Two messages with the same correlation ID still produce two audit entries because Inbox deduplicates by subscriber and message ID.
+
+For a database created by the previous version, apply [outbox-add-metadata.sql](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/src/main/resources/fmz/outbox-add-metadata.sql) first. This example does not restore metadata into the receiving dispatcher's thread or forward it as Kafka headers.
 
 ## Transactional Inbox
 
@@ -200,7 +216,7 @@ dispatcher.execute(EventReceiveCommand.of(SUBSCRIBER, message));
 
 [fmz-example.properties](src/main/resources/fmz-example.properties) enables the worker and initializes both FMZ tables and the audit log. Use migrations in a deployed service. Acknowledge the delivery after the receiver commits. For Kafka replace the local transport with [KafkaOutboxSender and KafkaInbox](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence#kafka). Keep the contract, subscription and command.
 
-- [OutboxDeliverySpec](src/test/groovy/com/filipmikolajzeglen/example/OutboxDeliverySpec.groovy) loses two acknowledgements and restarts the application. Three deliveries leave one entity, one receipt and one audit row.
+- [OutboxDeliverySpec](src/test/groovy/com/filipmikolajzeglen/example/OutboxDeliverySpec.groovy) loses two acknowledgements and restarts the application. Three deliveries carry the same correlation ID and message ID. The database contains one entity, one Inbox row and one audit row.
 - [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) checks invalid input, successful retry, rollback of the outer transaction, visibility from another connection and delivery failure.
 
 ## Transaction checks in this example

@@ -4,7 +4,7 @@ import java.util.UUID;
 
 import com.filipmikolajzeglen.cqrs.core.ContextKey;
 
-/** Local execution metadata shared by the entry point and the application. */
+/** ExampleConfiguration also selects this correlation ID for durable outbox delivery. */
 public final class ExampleEntityContext
 {
    public static final ContextKey<UUID> CORRELATION_ID = ContextKey.forAfterCommit("correlationId", UUID.class);

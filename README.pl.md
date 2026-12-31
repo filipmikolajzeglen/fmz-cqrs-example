@@ -174,7 +174,7 @@ return dispatcher.withContext(execution).execute(command);
 
 [ExampleEntityContext](src/main/java/com/filipmikolajzeglen/example/ExampleEntityContext.java) deklaruje `CORRELATION_ID` przez `ContextKey.forAfterCommit`. Gdy klucz jest obecny, [ExampleEntityCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java) odczytuje go w `afterCommit` przez `ExecutionContextProvider.current()` i publikuje lokalne zdarzenie Springa [ExampleEntityCreationReceipt](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreationReceipt.java). Wycofanie transakcji, również po błędzie assemblera wyniku, anuluje tę operację i zapis do Outboxa.
 
-Lokalne potwierdzenie nie ma ponowień. Trwałe zdarzenie `ExampleEntityCreatedEvent` zachowuje format v1 i własny identyfikator wiadomości. FMZ nie przekazuje automatycznie metadanych wykonania do Outboxa, Kafki ani Inboxa.
+Lokalne potwierdzenie nie ma ponowień. Trwałe zdarzenie `ExampleEntityCreatedEvent` zachowuje format v1 i własny identyfikator wiadomości. O zapisie metadanych w Outboxie decyduje osobna konfiguracja.
 
 ## Transactional Outbox
 
@@ -187,6 +187,22 @@ return entity;
 ```
 
 [ExampleEntityCreatedEvent](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreatedEvent.java) zachowuje dotychczasowy temat `example-entity.created.v1` i liczbę w treści JSON. Stały UUID jest częścią koperty. Nadal można obsłużyć oczekujące wiadomości v1. [Nadawca](src/main/java/com/filipmikolajzeglen/example/ExampleEntityOutboxSender.java) używa synchronicznych zdarzeń Springa jako lokalnego transportu.
+
+### Korelacja po restarcie
+
+[ExampleConfiguration](src/main/java/com/filipmikolajzeglen/example/ExampleConfiguration.java) wybiera do trwałego zapisu ten sam klucz, którego używa `createWithCorrelation`.
+
+```java
+@Bean
+OutboxContext outboxContext()
+{
+   return OutboxContext.of(ExampleEntityContext.CORRELATION_ID);
+}
+```
+
+Przykład zapisuje `correlationId` w `fmz_outbox.metadata_json` w tej samej transakcji co encję. [ExampleEntityOutboxSender](src/main/java/com/filipmikolajzeglen/example/ExampleEntityOutboxSender.java) przekazuje całą kopertę lokalnym odbiorcom Springa. Przy każdej próbie `message.metadata().get("correlationId")` zawiera pierwotny UUID jako tekst. Wywołanie bez klucza zapisuje SQL `NULL` i dostarcza pustą mapę. Dwie wiadomości o tej samej korelacji nadal tworzą dwa wpisy dziennika, ponieważ Inbox rozpoznaje duplikaty po odbiorcy i identyfikatorze wiadomości.
+
+Dla bazy z poprzedniej wersji wykonaj wcześniej [outbox-add-metadata.sql](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/src/main/resources/fmz/outbox-add-metadata.sql). Przykład nie odtwarza metadanych w kontekście wątku odbiorcy ani nie przesyła ich w nagłówkach Kafki.
 
 ## Transactional Inbox
 
@@ -208,7 +224,7 @@ dispatcher.execute(EventReceiveCommand.of(SUBSCRIBER, message));
 
 [fmz-example.properties](src/main/resources/fmz-example.properties) włącza wysyłkę i inicjalizuje obie tabele FMZ oraz dziennik. Przy wdrożeniu użyj migracji. Dostawę potwierdź dopiero po zatwierdzeniu transakcji odbiorcy. Dla Kafki zastąp lokalny transport przez [KafkaOutboxSender i KafkaInbox](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/README.pl.md#kafka). Kontrakt, subskrypcja i komenda pozostają takie same.
 
-- [OutboxDeliverySpec](src/test/groovy/com/filipmikolajzeglen/example/OutboxDeliverySpec.groovy) symuluje utratę dwóch potwierdzeń i restart aplikacji. Po trzech dostawach w bazie są jedna encja, jeden wpis odbioru i jeden wpis dziennika.
+- [OutboxDeliverySpec](src/test/groovy/com/filipmikolajzeglen/example/OutboxDeliverySpec.groovy) symuluje utratę dwóch potwierdzeń i restart aplikacji. Wszystkie trzy dostawy mają ten sam identyfikator korelacji i ten sam identyfikator wiadomości. W bazie są jedna encja, jeden wpis odbioru i jeden wpis dziennika.
 - [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) sprawdza uszkodzoną wiadomość, udane ponowienie, wycofanie transakcji zewnętrznej, widoczność zmian z innego połączenia i awarię dostarczenia.
 
 ## Kontrola transakcji w przykładzie

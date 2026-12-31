@@ -1,6 +1,8 @@
 package com.filipmikolajzeglen.example
 
+import com.filipmikolajzeglen.cqrs.core.ContextKey
 import com.filipmikolajzeglen.cqrs.core.Dispatcher
+import com.filipmikolajzeglen.cqrs.core.ExecutionContext
 import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxMessage
 import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxWorker
 import org.springframework.boot.test.util.TestPropertyValues
@@ -52,9 +54,12 @@ class OutboxDeliverySpec extends Specification {
       postgres.start()
       def db = new JdbcTemplate(new DriverManagerDataSource(postgres.jdbcUrl, postgres.username, postgres.password))
       startApp(2500)
+      def correlation = UUID.randomUUID()
+      def scope = ExecutionContext.empty().with(ExampleEntityContext.CORRELATION_ID, correlation)
+            .with(ContextKey.of('local', String), 'private')
 
       when:
-      def result = app.getBean(Dispatcher).execute(ExampleEntityCreateCommandDTO.builder()
+      def result = app.getBean(Dispatcher).withContext(scope).execute(ExampleEntityCreateCommandDTO.builder()
             .withLabel('Durable').withMinutes(new ExampleMinutes(5)).build())
 
       then:
@@ -70,6 +75,8 @@ class OutboxDeliverySpec extends Specification {
       when:
       app.close()
       def id = db.queryForObject('select id from fmz_outbox', String)
+      assert db.queryForObject('select metadata_json from fmz_outbox', String) ==
+            '{"correlationId":"' + correlation + '"}'
       startApp(100)
 
       then:
@@ -80,6 +87,8 @@ class OutboxDeliverySpec extends Specification {
       db.queryForObject('select message_id from fmz_inbox', String) == id
       db.queryForObject('select entity_id from example_creation_log', Long) == result.id.value()
       events.size() == 3
+      events.every { it.metadata() == [correlationId: correlation.toString()] }
+      id != correlation.toString()
       events.every { it.id().toString() == id && it.payload() == result.id.value().toString() }
       db.queryForObject('select count(*) from example_entity', Long) == 1
       db.queryForObject('select count(*) from fmz_outbox', Long) == 1

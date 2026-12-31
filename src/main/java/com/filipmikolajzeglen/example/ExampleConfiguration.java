@@ -1,6 +1,7 @@
 package com.filipmikolajzeglen.example;
 
 import com.filipmikolajzeglen.cqrs.core.event.EventSubscription;
+import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxContext;
 import com.filipmikolajzeglen.cqrs.spring.EnableCqrs;
 import com.filipmikolajzeglen.values.ScalarCodec;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -16,6 +17,12 @@ import org.springframework.context.annotation.PropertySource;
 @EnableCqrs
 public class ExampleConfiguration
 {
+   @Bean
+   OutboxContext outboxContext()
+   {
+      return OutboxContext.of(ExampleEntityContext.CORRELATION_ID);
+   }
+
    @Bean
    EventSubscription<ExampleEntityCreatedEvent> exampleEntityCreatedSubscription()
    {

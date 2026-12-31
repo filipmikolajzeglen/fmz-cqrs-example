@@ -9,6 +9,7 @@ import com.filipmikolajzeglen.cqrs.core.AutonomousCommandContext
 import com.filipmikolajzeglen.cqrs.core.Command
 import com.filipmikolajzeglen.cqrs.core.CommandInQueryException
 import com.filipmikolajzeglen.cqrs.core.CommandRollbackException
+import com.filipmikolajzeglen.cqrs.core.ContextKey
 import com.filipmikolajzeglen.cqrs.core.Dispatcher
 import com.filipmikolajzeglen.cqrs.core.ExecutionContext
 import com.filipmikolajzeglen.cqrs.core.ExecutionContextProvider
@@ -796,6 +797,7 @@ class ExampleEntitySpec extends Specification {
       worker.dispatchPending() == 1
       notifications.delivered*.payload == [saved.id.value().toString()]
       notifications.delivered.first().id() != requestId
+      notifications.delivered.first().metadata() == [correlationId: requestId.toString()]
 
       when:
       create('No metadata')
@@ -803,6 +805,8 @@ class ExampleEntitySpec extends Specification {
       then:
       notifications.receipts.size() == 1
       messageCount() == 2
+      worker.dispatchPending() == 1
+      notifications.delivered.last().metadata().isEmpty()
    }
 
    def 'a failed DTO result mapping rolls back the scoped command and drops its local confirmation'() {
@@ -818,5 +822,42 @@ class ExampleEntitySpec extends Specification {
       notifications.receipts.empty
       messageCount() == 0
       spring.getBean(ExecutionContextProvider).current().find(ExampleEntityContext.CORRELATION_ID).empty
+   }
+
+   def 'two event IDs sharing a correlation remain separate Inbox deliveries'() {
+      given:
+      def requestId = UUID.randomUUID()
+      def db = spring.getBean(JdbcTemplate)
+
+      when:
+      def first = client.createWithCorrelation(requestId)
+      def second = client.createWithCorrelation(requestId)
+
+      then:
+      first.id != second.id
+      worker.dispatchPending() == 2
+      notifications.delivered*.metadata() == [[correlationId: requestId.toString()]] * 2
+      notifications.delivered*.id().toSet().size() == 2
+      db.queryForObject('select count(*) from fmz_inbox', Long) == 2
+      db.queryForObject('select count(*) from example_creation_log', Long) == 2
+   }
+
+   def 'a conflicting type for the exported key rolls back the entity and the typed event'() {
+      given:
+      def db = spring.getBean(JdbcTemplate)
+      def key = ContextKey.of(ExampleEntityContext.CORRELATION_ID.name(), String)
+      def scope = ExecutionContext.empty().with(key, 'invalid')
+
+      when:
+      dispatcher.withContext(scope).execute(ExampleEntityCreateCommandDTO.builder()
+            .withLabel('Conflict').withMinutes(new ExampleMinutes(15)).build())
+
+      then:
+      def error = thrown(IllegalArgumentException)
+      error.message.contains(key.name())
+      db.queryForObject('select count(*) from example_entity', Long) == 0
+      messageCount() == 0
+      notifications.receipts.empty
+      dispatcher.executionContext().find(key).empty
    }
 }
