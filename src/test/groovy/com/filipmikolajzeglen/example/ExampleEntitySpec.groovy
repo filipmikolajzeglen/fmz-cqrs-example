@@ -3,7 +3,11 @@ package com.filipmikolajzeglen.example
 import com.fasterxml.jackson.databind.JsonMappingException
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.filipmikolajzeglen.assemblers.cqrs.CommandAdapter
+import com.filipmikolajzeglen.cqrs.core.AutonomousCommand
+import com.filipmikolajzeglen.cqrs.core.AutonomousCommandContext
+import com.filipmikolajzeglen.cqrs.core.Command
 import com.filipmikolajzeglen.cqrs.core.CommandInQueryException
+import com.filipmikolajzeglen.cqrs.core.CommandRollbackException
 import com.filipmikolajzeglen.cqrs.core.Dispatcher
 import com.filipmikolajzeglen.cqrs.core.Order
 import com.filipmikolajzeglen.cqrs.core.ResultStrategy
@@ -18,7 +22,9 @@ import org.hibernate.resource.jdbc.spi.StatementInspector
 import org.springframework.boot.test.util.TestPropertyValues
 import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.datasource.DriverManagerDataSource
 import org.testcontainers.containers.PostgreSQLContainer
 import spock.lang.Shared
 import spock.lang.Specification
@@ -535,5 +541,80 @@ class ExampleEntitySpec extends Specification {
       Statements.sql.size() == 1
       Statements.sql.first().startsWith('select ')
       dispatcher.perform(query, ResultStrategy.single()).description == null
+   }
+
+   def "catching a nested result assembler failure cannot commit a fallback insert"() {
+      given:
+      def outer = new RecoverCommand(inner: new MappingFailureCommandAssembler.MappingFailureCommandDTO())
+
+      when:
+      dispatcher.execute(outer)
+
+      then:
+      def failure = thrown(CommandRollbackException)
+      failure.cause.is(outer.caught)
+      failure.cause.message == 'Mapping failed, transaction active = true'
+      Statements.sql.count { it.startsWith('insert into example_entity') } == 2
+      spring.getBean(JdbcTemplate).queryForObject('select count(*) from example_entity', Long) == 0L
+   }
+
+   def "a rejected DTO never joined the transaction so the outer command can recover"() {
+      given:
+      def invalid = ExampleEntityCreateCommandDTO.builder().withLabel(' ').withMinutes(new ExampleMinutes(5)).build()
+      def outer = new RecoverCommand(inner: invalid)
+
+      when:
+      def result = dispatcher.execute(outer)
+
+      then:
+      outer.caught instanceof ConstraintViolationException
+      result.label == 'Fallback'
+      spring.getBean(JdbcTemplate).queryForObject('select label from example_entity', String) == 'Fallback'
+   }
+
+   static class RecoverCommand extends AutonomousCommand<ExampleEntityDTO> {
+      Command<?> inner
+      RuntimeException caught
+
+      protected ExampleEntityDTO execute(AutonomousCommandContext context) {
+         try {
+            context.execute(inner)
+         } catch (RuntimeException failure) {
+            caught = failure
+         }
+         return context.execute(ExampleEntityCreateCommandDTO.builder()
+               .withLabel('Fallback').withMinutes(new ExampleMinutes(5)).build())
+      }
+   }
+
+   def "a version conflict detected only at commit remains an optimistic lock failure"() {
+      given:
+      def row = create()
+      // A separate connection commits a competing write after Hibernate has loaded the entity.
+      def competitor = new JdbcTemplate(new DriverManagerDataSource(postgres.jdbcUrl, postgres.username, postgres.password))
+      def outer = new StaleUpdateCommand(id: row.id, competitor: competitor)
+
+      when:
+      dispatcher.execute(outer)
+
+      then:
+      thrown(OptimisticLockingFailureException)
+      outer.reachedEnd
+      spring.getBean(JdbcTemplate).queryForObject('select description from example_entity', String) == 'winner'
+   }
+
+   static class StaleUpdateCommand extends AutonomousCommand<Void> {
+      ExampleEntityId id
+      JdbcTemplate competitor
+      boolean reachedEnd
+
+      protected Void execute(AutonomousCommandContext context) {
+         context.execute(ExampleEntityUpdateCommandDTO.builder().withId(id)
+               .withDescription(Input.of('stale')).build())
+         assert competitor.update('update example_entity set description = ?, version = version + 1 where id = ?',
+               'winner', id.value()) == 1
+         reachedEnd = true
+         return null
+      }
    }
 }

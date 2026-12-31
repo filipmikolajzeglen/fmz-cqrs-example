@@ -145,6 +145,14 @@ Two tests in [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/
 
 Each call for a cursor page is a separate read unless the caller supplies a wider transaction. The cursor carries a position across calls. It does not preserve a database snapshot.
 
+### Can the outer command save a fallback?
+
+[ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) exercises three cases on PostgreSQL.
+
+1. `RecoverCommand` catches an exception thrown by the inner command’s result assembler after an insert. Its fallback insert also reaches PostgreSQL. The shared transaction is `rollback-only`, so both inserts roll back. The caller receives `CommandRollbackException` with the assembler failure as its cause.
+2. A blank label fails validation before the inner command enters its transaction interceptor. `RecoverCommand` can catch the validation error and commit the fallback.
+3. `StaleUpdateCommand` loads a row and a second connection commits a competing change. Hibernate detects the stale `@Version` during commit. The caller receives Spring’s `OptimisticLockingFailureException` and the competing change stays in the database.
+
 ## Transaction checks in this example
 
 [fmz-example.properties](src/main/resources/fmz-example.properties) enables `fmz.cqrs.jpa.require-transactions=true`. On startup, FMZ checks that the JPA entity manager joins the command transaction. The check does not write an entity.

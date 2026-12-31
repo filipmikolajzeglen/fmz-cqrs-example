@@ -153,6 +153,14 @@ Dwa testy w [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/E
 
 Każde wywołanie pobierające stronę kursorową jest osobnym odczytem, o ile wywołujący nie zapewni szerszej transakcji. Kursor przechowuje pozycję. Nie utrwala migawki bazy.
 
+### Czy komenda zewnętrzna może zapisać wynik zastępczy?
+
+[ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) sprawdza trzy przypadki na PostgreSQL.
+
+1. `RecoverCommand` przechwytuje wyjątek zgłoszony przez assembler wyniku komendy wewnętrznej po wstawieniu rekordu. Zapis zastępczy także trafia do PostgreSQL. Wspólna transakcja ma status `rollback-only`, więc oba zapisy zostają wycofane. Wywołujący otrzymuje `CommandRollbackException` z błędem assemblera jako przyczyną.
+2. Walidacja odrzuca pustą etykietę przed wejściem do interceptora transakcyjnego komendy wewnętrznej. `RecoverCommand` może obsłużyć błąd walidacji i zatwierdzić zapis zastępczy.
+3. `StaleUpdateCommand` wczytuje rekord, a drugie połączenie zatwierdza konkurencyjną zmianę. Hibernate wykrywa nieaktualną wartość `@Version` podczas zatwierdzania transakcji. Wywołujący otrzymuje `OptimisticLockingFailureException` ze Springa. W bazie pozostaje zmiana z drugiego połączenia.
+
 ## Kontrola transakcji w przykładzie
 
 W [fmz-example.properties](src/main/resources/fmz-example.properties) ustawiliśmy `fmz.cqrs.jpa.require-transactions=true`. Przy starcie FMZ sprawdza, czy `EntityManager` dołącza do transakcji komendy. Kontrola nie zapisuje encji.
