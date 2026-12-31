@@ -66,6 +66,30 @@ return context.perform(query, resultStrategy);
 
 Dla stałego wyboru użyj `.select(ExampleEntity::getLabel, ExampleEntity::getMinutes)` albo `.select(getters)` z niepustą kolekcją. Dla opcjonalnego wyboru `.optionally().columns(columns)` pomija brak wartości i pustą kolekcję. `Input.of(null)` jest błędem dla kolekcji kolumn. Przy porównaniu `equalTo` taki argument oznacza SQL `IS NULL`. Jeżeli ten sam builder ma już ograniczenie, pominięcie zachowuje je. Do jego usunięcia służy `selectAll()`. Częściowa encja jest przeznaczona wyłącznie do odczytu. Pola mogą nadal służyć do filtrowania i sortowania, nawet jeśli ich wartości nie są pobierane.
 
+## Paginacja z kursorem
+
+```java
+var query = ExampleEntityQueryDTO.builder()
+      .withActive(Input.of(true))
+      .withColumns(Input.of(List.of(ExampleEntityColumn.LABEL)))
+      .build();
+
+var first = dispatcher.perform(query,
+      ResultStrategy.<ExampleEntityDTO>cursor(20).orderedByDesc("minutes"));
+
+if (first.hasNext()) {
+    var next = dispatcher.perform(query,
+          ResultStrategy.<ExampleEntityDTO>cursor(20, first.getNextCursor())
+                .orderedByDesc("minutes"));
+}
+```
+
+Każde wywołanie wykonuje jedno zapytanie. Baza sortuje po minutach malejąco, a następnie po etykiecie i identyfikatorze rosnąco. SQL pobiera `label`, `minutes` i `id`. W DTO tylko `label` ma przypisaną wartość. Assembler dostaje maksymalnie 20 wyników. Dodatkowy wiersz pozwala stwierdzić, czy istnieje kolejna strona. Kursor pochodzi z ostatniego zwróconego wiersza.
+
+Wybierz `cursor` przy ładowaniu kolejnych rekordów bez liczenia całości. `paged` obsługuje skok do numeru strony i liczbę wszystkich wyników, a `sliced` działa od podanego przesunięcia. Na ostatniej stronie `getNextCursor()` zwraca `null`. W kolejnych żądaniach zachowaj filtry i sortowanie.
+
+Token Base64 zawiera wartości kluczy, również tych pominiętych w DTO. Jest czytelny i niepodpisany. Przy każdym żądaniu ponownie stosuj ograniczenia dostępu. Przy wystawianiu API z wrażliwymi polami sortowania zabezpiecz token w warstwie aplikacji. Zmiana klucza sortowania podczas przeglądania może przesunąć rekord między stronami.
+
 ## DTO i assemblery
 
 ```java

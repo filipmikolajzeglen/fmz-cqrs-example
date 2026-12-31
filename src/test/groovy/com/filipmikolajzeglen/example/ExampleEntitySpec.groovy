@@ -413,4 +413,35 @@ class ExampleEntitySpec extends Specification {
       cleanup:
       em.close()
    }
+
+   def "a DTO cursor continues by converted minutes, label and ID without exposing the extra keys"() {
+      given:
+      create('B', 30)
+      create('A', 30)
+      create('B', 30)
+      create('C', 15)
+      create('Hidden', 30, false)
+      Statements.sql.clear()
+
+      when:
+      def first = client.activeLabels(2, null)
+      def last = client.activeLabels(2, first.nextCursor)
+
+      then:
+      first.content*.label == ['A', 'B']
+      last.content*.label == ['B', 'C']
+      first.hasNext && !last.hasNext
+      (first.content + last.content).every { it.id == null && it.minutes == null && it.active == null }
+      Statements.sql.size() == 2
+      Statements.columns() == ['label', 'minutes', 'id']
+      Statements.sql.every { !it.contains('offset') && !it.contains('count(') }
+
+      when:
+      Statements.sql.clear()
+      client.activeLabels(2, 'broken')
+
+      then:
+      thrown(IllegalArgumentException)
+      Statements.sql.empty
+   }
 }

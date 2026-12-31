@@ -2,6 +2,7 @@ package com.filipmikolajzeglen.example;
 
 import java.util.List;
 
+import com.filipmikolajzeglen.cqrs.core.CursorResult;
 import com.filipmikolajzeglen.cqrs.core.Dispatcher;
 import com.filipmikolajzeglen.cqrs.core.ResultStrategy;
 import com.filipmikolajzeglen.values.Input;
@@ -29,6 +30,18 @@ record ExampleEntityUsage(Dispatcher dispatcher)
             .build();
 
       return dispatcher.perform(query, ResultStrategy.all());
+   }
+
+   CursorResult<ExampleEntityDTO> activeLabels(int limit, String after)
+   {
+      var query = ExampleEntityQueryDTO.builder()
+            .withActive(Input.of(true))
+            .withColumns(Input.of(List.of(LABEL)))
+            .build();
+
+      var strategy = after == null ? ResultStrategy.<ExampleEntityDTO>cursor(limit)
+            : ResultStrategy.<ExampleEntityDTO>cursor(limit, after);
+      return dispatcher.perform(query, strategy.orderedByDesc("minutes"));
    }
 
    ExampleEntityDTO createAndUpdate()
