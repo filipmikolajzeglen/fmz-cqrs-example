@@ -1,5 +1,7 @@
 package com.filipmikolajzeglen.example;
 
+import com.filipmikolajzeglen.cqrs.core.ExecutionPolicy;
+import com.filipmikolajzeglen.cqrs.core.MdcContext;
 import com.filipmikolajzeglen.cqrs.core.event.EventSubscription;
 import com.filipmikolajzeglen.cqrs.persistence.inbox.InboxContext;
 import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxContext;
@@ -18,6 +20,27 @@ import org.springframework.context.annotation.PropertySource;
 @EnableCqrs
 public class ExampleConfiguration
 {
+   @Bean
+   MdcContext mdcContext()
+   {
+      return MdcContext.of(ExampleEntityContext.CORRELATION_ID, InboxContext.CAUSATION_ID)
+            .with(InboxContext.MESSAGE_ID, "messageId")
+            .with(InboxContext.SUBSCRIBER_ID, "subscriberId");
+   }
+
+   @Bean
+   ExecutionPolicy creationLogPolicy()
+   {
+      return ExecutionPolicy.forOperation(ExampleEntityLogCreationCommand.class, (context, command) -> {
+         if (context.find(InboxContext.MESSAGE_ID).isEmpty()
+               || !ExampleEntityEventSubscriber.SUBSCRIBER.equals(context.find(InboxContext.SUBSCRIBER_ID).orElse(null)))
+         {
+            throw new IllegalStateException("The creation log requires Inbox subscriber "
+                  + ExampleEntityEventSubscriber.SUBSCRIBER);
+         }
+      });
+   }
+
    @Bean
    OutboxContext outboxContext()
    {

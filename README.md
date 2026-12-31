@@ -168,6 +168,46 @@ return dispatcher.withContext(execution).execute(command);
 
 The local receipt has no delivery retries. The durable `ExampleEntityCreatedEvent` keeps its v1 payload and independent message ID. The Outbox has a separate export policy.
 
+## MDC and application policies
+
+[ExampleConfiguration](src/main/java/com/filipmikolajzeglen/example/ExampleConfiguration.java) selects four log fields and defines a rule for the audit command. The rest of the dispatch API stays the same.
+
+```java
+@Bean
+MdcContext mdcContext()
+{
+   return MdcContext.of(ExampleEntityContext.CORRELATION_ID, InboxContext.CAUSATION_ID)
+         .with(InboxContext.MESSAGE_ID, "messageId")
+         .with(InboxContext.SUBSCRIBER_ID, "subscriberId");
+}
+
+@Bean
+ExecutionPolicy creationLogPolicy()
+{
+   return ExecutionPolicy.forOperation(ExampleEntityLogCreationCommand.class, (context, command) -> {
+      if (context.find(InboxContext.MESSAGE_ID).isEmpty()
+            || !ExampleEntityEventSubscriber.SUBSCRIBER.equals(context.find(InboxContext.SUBSCRIBER_ID).orElse(null)))
+      {
+         throw new IllegalStateException("The creation log requires Inbox subscriber "
+               + ExampleEntityEventSubscriber.SUBSCRIBER);
+      }
+   });
+}
+```
+
+Follow a call to `createWithCorrelation` in the test output. The Logback pattern in [logback-test.xml](src/test/resources/logback-test.xml) reads individual fields via `%X{correlationId}`, `%X{messageId}`, `%X{causationId}` and `%X{subscriberId}`.
+
+| Stage | Managed MDC fields |
+|---|---|
+| Create DTO, mapped command and local callback after commit | `correlationId` |
+| Outbox transport | The worker gets `message.metadata()`. It does not inherit the producer's MDC. |
+| Inbox and audit command | `messageId`, `subscriberId` and any imported `correlationId` or `causationId` |
+| Return, exception or duplicate | Previous fields restored on the calling thread |
+
+`creationLogPolicy` checks for a message ID and the configured subscriber before the executor can write. A rejection propagated out of Inbox rolls back the receipt and audit transaction. [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) checks the actual log events, a direct call with forged MDC fields, a wrong subscriber and successful redelivery.
+
+This rule checks the delivery context. A local caller can construct a snapshot. Authenticate users and authorize access in the application using a trusted service. Keep credentials and personal data out of MDC and message headers.
+
 ## Transactional outbox
 
 [ExampleEntityCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java) saves the row and enqueues a typed event in one transaction. The caller still uses `dispatcher.execute(createDTO)`. An assembler failure rolls back both writes.

@@ -1,5 +1,7 @@
 package com.filipmikolajzeglen.example
 
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.AppenderBase
 import com.fasterxml.jackson.databind.JsonMappingException
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.filipmikolajzeglen.assemblers.cqrs.CommandAdapter
@@ -13,6 +15,8 @@ import com.filipmikolajzeglen.cqrs.core.ContextKey
 import com.filipmikolajzeglen.cqrs.core.Dispatcher
 import com.filipmikolajzeglen.cqrs.core.ExecutionContext
 import com.filipmikolajzeglen.cqrs.core.ExecutionContextProvider
+import com.filipmikolajzeglen.cqrs.core.LoggingCommandInterceptor
+import com.filipmikolajzeglen.cqrs.core.LoggingQueryInterceptor
 import com.filipmikolajzeglen.cqrs.core.Order
 import com.filipmikolajzeglen.cqrs.core.ResultStrategy
 import com.filipmikolajzeglen.cqrs.persistence.event.EventReceiveCommand
@@ -33,6 +37,8 @@ import jakarta.persistence.PersistenceException
 import jakarta.validation.ConstraintViolationException
 import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.hibernate.resource.jdbc.spi.StatementInspector
+import org.slf4j.LoggerFactory
+import org.slf4j.MDC
 import org.springframework.boot.test.util.TestPropertyValues
 import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.context.event.EventListener
@@ -58,10 +64,12 @@ class ExampleEntitySpec extends Specification {
    static class Notifications {
       List<OutboxMessage> delivered = []
       List<ExampleEntityCreationReceipt> receipts = []
+      Closure onReceipt
 
       @EventListener
       void confirmed(ExampleEntityCreationReceipt receipt) {
          receipts << receipt
+         onReceipt?.call()
       }
 
       Closure onDelivery
@@ -109,6 +117,7 @@ class ExampleEntitySpec extends Specification {
 
    def setup() {
       notifications.receipts.clear()
+      notifications.onReceipt = null
       notifications.delivered.clear()
       notifications.onDelivery = null
       spring.getBean(JdbcTemplate).execute('truncate example_entity, fmz_outbox, fmz_inbox, example_creation_log')
@@ -760,7 +769,7 @@ class ExampleEntitySpec extends Specification {
    def 'rollback of the outer transaction releases the receipt and reverts the local SQL effect'() {
       given:
       def db = spring.getBean(JdbcTemplate)
-      def receive = ProcessInboxMessageCommand.of('audit', UUID.randomUUID(),
+      def receive = ProcessInboxMessageCommand.of(ExampleEntityEventSubscriber.SUBSCRIBER, UUID.randomUUID(),
             new ExampleEntityLogCreationCommand(new ExampleEntityId(9L)))
 
       when:
@@ -935,5 +944,88 @@ class ExampleEntitySpec extends Specification {
       db.queryForObject('select message_id from example_creation_log', UUID) == id
       db.queryForObject('select causation_id from example_creation_log', UUID) == cause
       dispatcher.executionContext().find(ExampleEntityContext.CORRELATION_ID).empty
+   }
+
+   static class OperationLogs extends AppenderBase<ILoggingEvent> {
+      Map<Class, Map<String, String>> fields = [:]
+
+      @Override
+      protected void append(ILoggingEvent event) {
+         fields[event.argumentArray.first()] = new HashMap<>(event.getMDCPropertyMap())
+      }
+   }
+
+   def 'Logback sees the DTO, mapped operation, afterCommit and restored Inbox context with no thread residue'() {
+      given:
+      def request = UUID.randomUUID()
+      def previous = MDC.getCopyOfContextMap()
+      MDC.put('correlationId', 'caller')
+      MDC.put('subscriberId', 'outside')
+      MDC.put('trace', 'local')
+      def logs = new OperationLogs()
+      def loggers = [LoggingCommandInterceptor, LoggingQueryInterceptor].collect { LoggerFactory.getLogger(it) }
+      logs.start()
+      loggers.each { it.addAppender(logs) }
+      def receiptFields
+      notifications.onReceipt = { receiptFields = MDC.getCopyOfContextMap() }
+
+      when:
+      client.createWithCorrelation(request)
+      client.activeDTOs()
+      def sent = worker.dispatchPending()
+
+      then:
+      sent == 1
+      def expected = [correlationId: request.toString(), trace: 'local']
+      logs.fields[ExampleEntityCreateCommandDTO] == expected
+      logs.fields[ExampleEntityCreateCommand] == expected
+      receiptFields == expected
+      logs.fields[ExampleEntityQueryDTO] == [trace: 'local']
+      logs.fields[ExampleEntityQuery] == [trace: 'local']
+      def delivery = expected + [messageId: notifications.delivered.first().id().toString(),
+                                  subscriberId: ExampleEntityEventSubscriber.SUBSCRIBER]
+      logs.fields[EventReceiveCommand] == delivery
+      logs.fields[ProcessInboxMessageCommand] == delivery
+      logs.fields[ExampleEntityLogCreationCommand] == delivery
+      MDC.get('correlationId') == 'caller'
+      MDC.get('subscriberId') == 'outside'
+      MDC.get('messageId') == null
+
+      cleanup:
+      loggers.each { it.detachAppender(logs) }
+      logs.stop()
+      MDC.setContextMap(previous ?: [:])
+   }
+
+   def 'the log policy rejects a direct command or wrong subscriber and rolls back an unaccepted receipt'() {
+      given:
+      def db = spring.getBean(JdbcTemplate)
+      def id = UUID.randomUUID()
+      def command = new ExampleEntityLogCreationCommand(new ExampleEntityId(9L))
+      def previous = MDC.getCopyOfContextMap()
+      MDC.put('subscriberId', ExampleEntityEventSubscriber.SUBSCRIBER)
+      MDC.put('messageId', id.toString())
+
+      when:
+      dispatcher.execute(command)
+
+      then:
+      def failure = thrown(IllegalStateException)
+      failure.message.contains(ExampleEntityEventSubscriber.SUBSCRIBER)
+
+      when:
+      dispatcher.execute(ProcessInboxMessageCommand.of('billing', id, command))
+
+      then:
+      thrown(IllegalStateException)
+      db.queryForObject('select count(*) from fmz_inbox', Long) == 0
+      db.queryForObject('select count(*) from example_creation_log', Long) == 0
+      MDC.get('subscriberId') == ExampleEntityEventSubscriber.SUBSCRIBER
+      dispatcher.executionContext().find(InboxContext.MESSAGE_ID).empty
+      dispatcher.execute(ProcessInboxMessageCommand.of(ExampleEntityEventSubscriber.SUBSCRIBER, id, command)) == InboxResult.PROCESSED
+      db.queryForObject('select count(*) from example_creation_log', Long) == 1
+
+      cleanup:
+      MDC.setContextMap(previous ?: [:])
    }
 }

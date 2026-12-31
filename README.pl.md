@@ -176,6 +176,46 @@ return dispatcher.withContext(execution).execute(command);
 
 Lokalne potwierdzenie nie ma ponowień. Trwałe zdarzenie `ExampleEntityCreatedEvent` zachowuje format v1 i własny identyfikator wiadomości. O zapisie metadanych w Outboxie decyduje osobna konfiguracja.
 
+## MDC i polityki aplikacyjne
+
+[ExampleConfiguration](src/main/java/com/filipmikolajzeglen/example/ExampleConfiguration.java) wybiera cztery pola do logowania i definiuje regułę dla komendy zapisującej dziennik. Sposób wywołania dispatchera pozostaje bez zmian.
+
+```java
+@Bean
+MdcContext mdcContext()
+{
+   return MdcContext.of(ExampleEntityContext.CORRELATION_ID, InboxContext.CAUSATION_ID)
+         .with(InboxContext.MESSAGE_ID, "messageId")
+         .with(InboxContext.SUBSCRIBER_ID, "subscriberId");
+}
+
+@Bean
+ExecutionPolicy creationLogPolicy()
+{
+   return ExecutionPolicy.forOperation(ExampleEntityLogCreationCommand.class, (context, command) -> {
+      if (context.find(InboxContext.MESSAGE_ID).isEmpty()
+            || !ExampleEntityEventSubscriber.SUBSCRIBER.equals(context.find(InboxContext.SUBSCRIBER_ID).orElse(null)))
+      {
+         throw new IllegalStateException("The creation log requires Inbox subscriber "
+               + ExampleEntityEventSubscriber.SUBSCRIBER);
+      }
+   });
+}
+```
+
+W wynikach testów można prześledzić wywołanie `createWithCorrelation`. Wzorzec Logbacka w [logback-test.xml](src/test/resources/logback-test.xml) odczytuje pola przez `%X{correlationId}`, `%X{messageId}`, `%X{causationId}` oraz `%X{subscriberId}`.
+
+| Etap | Pola MDC zarządzane przez FMZ |
+|---|---|
+| DTO, komenda tworząca encję i lokalna akcja po zatwierdzeniu | `correlationId` |
+| Wysyłka z Outboxa | Wątek wysyłający dostaje `message.metadata()`. Nie dziedziczy MDC nadawcy. |
+| Inbox i komenda zapisująca dziennik | `messageId`, `subscriberId` oraz zaimportowane `correlationId` i `causationId`, jeśli występują |
+| Powrót, wyjątek lub duplikat | Przywrócenie poprzednich wartości w wątku wywołującym |
+
+`creationLogPolicy` sprawdza identyfikator wiadomości i nazwę odbiorcy przed zapisem. Jeśli odmowa przerwie obsługę w Inboxie, transakcja wycofa potwierdzenie odbioru i zapis do dziennika. [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) sprawdza rzeczywiste wpisy w logach, próbę bezpośredniego wywołania z podrobionymi polami MDC, błędnego odbiorcę oraz poprawne ponowienie.
+
+Reguła sprawdza kontekst dostarczenia. Lokalny kod może sam zbudować kontekst. Uwierzytelnianie i sprawdzanie uprawnień użytkownika należy do zaufanego serwisu aplikacji. Pomiń dane logowania i dane osobowe w MDC oraz nagłówkach wiadomości.
+
 ## Transactional Outbox
 
 [ExampleEntityCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java) zapisuje encję i zleca publikację typowanego zdarzenia w jednej transakcji. Wywołanie `dispatcher.execute(createDTO)` pozostaje takie samo. Błąd assemblera wycofuje oba zapisy.
