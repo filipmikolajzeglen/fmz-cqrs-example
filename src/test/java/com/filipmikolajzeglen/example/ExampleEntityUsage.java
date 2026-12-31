@@ -32,15 +32,15 @@ record ExampleEntityUsage(Dispatcher dispatcher)
       return dispatcher.perform(query, ResultStrategy.all());
    }
 
-   CursorResult<ExampleEntityDTO> activeLabels(int limit, String after)
+   CursorResult<ExampleEntityDTO> activeLabels(int limit, String token)
    {
       var query = ExampleEntityQueryDTO.builder()
             .withActive(Input.of(true))
             .withColumns(Input.of(List.of(LABEL)))
             .build();
 
-      var strategy = after == null ? ResultStrategy.<ExampleEntityDTO>cursor(limit)
-            : ResultStrategy.<ExampleEntityDTO>cursor(limit, after);
+      var strategy = token == null ? ResultStrategy.<ExampleEntityDTO>cursor(limit)
+            : ResultStrategy.<ExampleEntityDTO>cursor(limit, token);
       return dispatcher.perform(query, strategy.orderedByDesc("minutes"));
    }
 

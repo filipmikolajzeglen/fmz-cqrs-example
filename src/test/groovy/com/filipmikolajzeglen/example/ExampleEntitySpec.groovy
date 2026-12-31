@@ -2,6 +2,7 @@ package com.filipmikolajzeglen.example
 
 import com.fasterxml.jackson.databind.JsonMappingException
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.filipmikolajzeglen.assemblers.cqrs.CommandAdapter
 import com.filipmikolajzeglen.cqrs.core.Dispatcher
 import com.filipmikolajzeglen.cqrs.core.Order
 import com.filipmikolajzeglen.cqrs.core.ResultStrategy
@@ -54,7 +55,7 @@ class ExampleEntitySpec extends Specification {
             'spring.jpa.hibernate.ddl-auto=create-drop',
             'spring.jpa.properties.hibernate.session_factory.statement_inspector=' + Statements.name
       ).applyTo(spring)
-      spring.register(ExampleConfiguration)
+      spring.register(ExampleConfiguration, MappingFailureCommandAssembler)
       spring.refresh()
       mapper = spring.getBean(ObjectMapper)
       dispatcher = spring.getBean(Dispatcher)
@@ -443,5 +444,73 @@ class ExampleEntitySpec extends Specification {
       then:
       thrown(IllegalArgumentException)
       Statements.sql.empty
+   }
+
+   def "DTO pages go backwards in display order with converted keys and a partial last page"() {
+      given:
+      create('A', 45)
+      create('B', 45)
+      create('C', 30)
+      create('D', 30)
+      create('E', 15)
+      create('Hidden', 30, false)
+      Statements.sql.clear()
+
+      when:
+      def first = client.activeLabels(2, null)
+      def middle = client.activeLabels(2, first.nextCursor)
+      def last = client.activeLabels(2, middle.nextCursor)
+      def back = client.activeLabels(2, last.previousCursor)
+      def start = client.activeLabels(2, back.previousCursor)
+      def again = client.activeLabels(2, back.nextCursor)
+
+      then:
+      !first.hasPrevious() && first.previousCursor == null
+      middle.hasPrevious() && middle.hasNext()
+      !last.hasNext() && last.hasPrevious()
+      first.content*.label == ['A','B']
+      middle.content*.label == ['C','D']
+      last.content*.label == ['E']
+      back.content*.label == middle.content*.label
+      back.nextCursor == middle.nextCursor && back.previousCursor == middle.previousCursor
+      !start.hasPrevious() && start.content*.label == first.content*.label
+      again.content*.label == last.content*.label
+      back.content.every { it.id == null && it.minutes == null }
+      Statements.sql.size() == 6
+      Statements.sql.every { !it.contains('offset') && !it.contains('count(') }
+
+      when:
+      def json = mapper.readTree(mapper.writeValueAsString(back))
+
+      then:
+      json.get('hasPrevious').booleanValue()
+      json.get('previousCursor').textValue() == back.previousCursor
+      json.get('hasNext').booleanValue()
+      json.get('nextCursor').textValue() == back.nextCursor
+   }
+
+   def "a result assembler failure rolls back the insert inside a public command"() {
+      when:
+      dispatcher.execute(new MappingFailureCommandAssembler.MappingFailureCommandDTO())
+
+      then:
+      def error = thrown(IllegalStateException)
+      error.message == 'Mapping failed, transaction active = true'
+      Statements.sql.any { it.startsWith('insert into example_entity') }
+      spring.getBean(JdbcTemplate).queryForObject('select count(*) from example_entity', Long) == 0L
+   }
+
+   def "a standalone CommandAdapter maps after the internal command has committed"() {
+      given:
+      def assembler = spring.getBean(MappingFailureCommandAssembler)
+      def adapter = new CommandAdapter(dispatcher, assembler, assembler.resultAssembler())
+
+      when:
+      adapter.execute(new MappingFailureCommandAssembler.MappingFailureCommandDTO())
+
+      then:
+      def error = thrown(IllegalStateException)
+      error.message == 'Mapping failed, transaction active = false'
+      spring.getBean(JdbcTemplate).queryForObject('select count(*) from example_entity', Long) == 1L
    }
 }

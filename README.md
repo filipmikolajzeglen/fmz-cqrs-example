@@ -1,34 +1,36 @@
-# ExampleEntity w FMZ
+# FMZ ExampleEntity
 
-Jedna encja, dwie komendy i jedno zapytanie. Kod wywołań jest w [ExampleEntityUsage.java](src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java). [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) uruchamia te przykłady na PostgreSQL i sprawdza SQL.
+**English** · [Polski](README.pl.md)
 
-## Konwencja argumentów
+One entity, two commands and one query. [ExampleEntityUsage.java](src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java) contains the Java calls. [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) runs them against PostgreSQL and checks the SQL.
 
-Typy `Input` i `Choice` pochodzą z pakietu `com.filipmikolajzeglen.values`. Assembler wejścia przekazuje intencję wywołującego do operacji wewnętrznej.
+## Arguments
 
-| Pole | Pominięcie | Wartość podana |
+`Input` and `Choice` come from `com.filipmikolajzeglen.values`. The input assembler preserves the caller's intent.
+
+| Field | Omitted | Supplied |
 | --- | --- | --- |
-| `Choice<Boolean> active` przy tworzeniu | `Choice.useDefault()` pozwala komendzie ustawić `true` | `Choice.of(false)` tworzy nieaktywną encję |
-| `Input<String> description` przy zmianie | `Input.omitted()` zachowuje opis | `Input.of("Opis")` ustawia opis, `Input.of(null)` go usuwa |
-| `Input<Boolean> active` w zapytaniu | Brak filtra | `Input.of(false)` wybiera tylko nieaktywne rekordy |
+| `Choice<Boolean> active` on creation | `Choice.useDefault()` lets the command apply true | `Choice.of(false)` creates an inactive entity |
+| `Input<String> description` on update | `Input.omitted()` keeps the description | `Input.of("Text")` changes it and `Input.of(null)` clears it |
+| `Input<Boolean> active` in a query | No filter | `Input.of(false)` selects inactive records |
 
-Identyfikator aktualizacji jest wymagany. Jawny `null` w `label`, `minutes` lub `active` jest niedozwolony przy zapisie. Do odczytu z wynikiem 0..1 użyj `ResultStrategy.optional()`. Zwróci `java.util.Optional`.
+Updates require an ID. An explicit null cannot replace `label`, `minutes` or `active` on writes. Use `ResultStrategy.optional()` for a result with zero or one element. It returns `Optional`.
 
-## Typy domenowe i walidacja
+## Domain values and validation
 
-| Pole | DTO w Javie | Model i baza |
+| Field | Java DTO | Model and storage |
 | --- | --- | --- |
-| `id` | `ExampleEntityId` | JPA generuje `Long`. Zapytanie rozwija ID przy budowaniu filtra. Assembler wyniku opakowuje odczytany identyfikator. |
-| `label` | `String` | [ExampleLabel](src/main/java/com/filipmikolajzeglen/example/ExampleLabel.java) odrzuca puste i białe napisy, usuwa skrajne białe znaki. Konwerter zapisuje tekst. |
-| `minutes` | `ExampleMinutes` | [ExampleMinutes](src/main/java/com/filipmikolajzeglen/example/ExampleMinutes.java) wymaga dodatniego `int`. [ExampleMinutesConverter](src/main/java/com/filipmikolajzeglen/example/ExampleMinutesConverter.java) zapisuje liczbę całkowitą i odtwarza VO tym samym konstruktorem. |
+| `id` | `ExampleEntityId` | JPA generates a `Long`. The query unwraps the ID for filtering. The result assembler wraps the retrieved value. |
+| `label` | `String` | [ExampleLabel](src/main/java/com/filipmikolajzeglen/example/ExampleLabel.java) rejects blank input and strips surrounding whitespace. Its converter stores text. |
+| `minutes` | `ExampleMinutes` | [ExampleMinutes](src/main/java/com/filipmikolajzeglen/example/ExampleMinutes.java) requires a positive `int`. [ExampleMinutesConverter](src/main/java/com/filipmikolajzeglen/example/ExampleMinutesConverter.java) stores an integer and uses the same constructor on read. |
 
-W kodzie Java przekaż `new ExampleMinutes(15)` i `new ExampleEntityId(1L)`. W JSON nadal są to liczby. Assembler aktualizacji przekształca `Input<String>` w `Input<ExampleLabel>` przez `Assembler.input`. Przekazuje gotowe `Input<ExampleMinutes>` bez zmian.
+In Java use `new ExampleMinutes(15)` and `new ExampleEntityId(1L)`. Both remain numbers in JSON. The update assembler uses `Assembler.input` to convert `Input<String>` into `Input<ExampleLabel>` and passes `Input<ExampleMinutes>` through.
 
-`@EnableCqrs` z beanem `jakarta.validation.Validator` sprawdza każdą przekazaną operację. Publiczne DTO przechodzi walidację przed assemblerem, a operacja wewnętrzna przed wykonaniem. Dla `Input<@NotNull ExampleMinutes>` pominięcie jest poprawne, a jawny `null` powoduje `ConstraintViolationException`. `ValidationErrors.from(exception)` zwraca błędy z polami `path`, `code` i `message`. Przy konstruowaniu VO tę samą strukturę daje `InvalidValueException.at("minutes")`, np. z kodem `minutes.positive`.
+With a `jakarta.validation.Validator` bean, `@EnableCqrs` validates each dispatched operation, including the DTO before assembly and the internal operation before execution. `Input<@NotNull ExampleMinutes>` accepts omission. Explicit null raises `ConstraintViolationException`. `ValidationErrors.from(exception)` returns errors with `path`, `code` and `message`. For a VO constructor, `InvalidValueException.at("minutes")` returns the same structure with a code such as `minutes.positive`.
 
-Test używa schematu tworzonego przez Hibernate. Dla istniejącej bazy przenieś `NOT NULL` i `CHECK` do migracji oraz sprawdź wcześniejsze dane. SQL `trim` sprawdza zwykłe spacje, a Java `isBlank` rozpoznaje również inne białe znaki.
+Tests let Hibernate create the schema. For an existing database validate stored data and migrate `NOT NULL` and `CHECK` constraints. SQL `trim` covers ordinary spaces, whereas Java `isBlank` recognizes additional whitespace.
 
-## Pełna encja albo wybrane kolumny
+## Full entity or selected columns
 
 ```java
 var full = ExampleEntityQuery.builder()
@@ -44,7 +46,7 @@ var entities = dispatcher.perform(full, ResultStrategy.all());
 var rows = dispatcher.perform(partial, ResultStrategy.all());
 ```
 
-[ExampleEntityQuery](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQuery.java) przechowuje `id`, `active`, `minutes` i `columns`. Konstruktor kopiuje przekazane kolumny. Pole `columns` ma typ `Input<Collection<Getter<ExampleEntity, ?>>>`. Getter wskazuje właściwość encji i pozwala łączyć pola różnych typów w jednym zapytaniu.
+[ExampleEntityQuery](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQuery.java) holds `id`, `active`, `minutes` and `columns`. It copies the selected columns in the constructor. `Input<Collection<Getter<ExampleEntity, ?>>>` allows references to attributes of different types.
 
 ```java
 var query = DatabaseQuery.builder(ExampleEntity.class)
@@ -58,15 +60,9 @@ var query = DatabaseQuery.builder(ExampleEntity.class)
 return context.perform(query, resultStrategy);
 ```
 
-| Wybór kolumn | Wynik |
-|---|---|
-| Pominięte `withColumns` lub `withColumns(Input.of(List.of()))` | Pełna encja JPA. |
-| `withColumns(Input.of(List.of(ExampleEntity::getLabel, ExampleEntity::getMinutes)))` | SQL pobiera `label` i `minutes`. Pozostałe pola są `null`. |
-| Powtórzenie pola | Błąd przed wysłaniem SQL. |
+Omitting `withColumns` or passing `Input.of(List.of())` loads the full entity. Selecting label and minutes with `all()` fetches just these columns. Other fields remain null. Duplicate properties fail before SQL. Use `select` for a fixed, nonempty selection. `optionally().columns(columns)` preserves an existing selection on omission or an empty list. Clear it with `selectAll()`. `Input.of(null)` is invalid for columns. For `equalTo` it means SQL `IS NULL`. Partial entities are read-only. Filters and sorting may reference unselected properties.
 
-Dla stałego wyboru użyj `.select(ExampleEntity::getLabel, ExampleEntity::getMinutes)` albo `.select(getters)` z niepustą kolekcją. Dla opcjonalnego wyboru `.optionally().columns(columns)` pomija brak wartości i pustą kolekcję. `Input.of(null)` jest błędem dla kolekcji kolumn. Przy porównaniu `equalTo` taki argument oznacza SQL `IS NULL`. Jeżeli ten sam builder ma już ograniczenie, pominięcie zachowuje je. Do jego usunięcia służy `selectAll()`. Częściowa encja jest przeznaczona wyłącznie do odczytu. Pola mogą nadal służyć do filtrowania i sortowania, nawet jeśli ich wartości nie są pobierane.
-
-## Paginacja z kursorem
+## Bidirectional cursor pagination
 
 ```java
 var query = ExampleEntityQueryDTO.builder()
@@ -81,16 +77,21 @@ if (first.hasNext()) {
     var next = dispatcher.perform(query,
           ResultStrategy.<ExampleEntityDTO>cursor(20, first.getNextCursor())
                 .orderedByDesc("minutes"));
+    if (next.hasPrevious()) {
+        var back = dispatcher.perform(query,
+              ResultStrategy.<ExampleEntityDTO>cursor(20, next.getPreviousCursor())
+                    .orderedByDesc("minutes"));
+    }
 }
 ```
 
-Każde wywołanie wykonuje jedno zapytanie. Baza sortuje po minutach malejąco, a następnie po etykiecie i identyfikatorze rosnąco. SQL pobiera `label`, `minutes` i `id`. W DTO tylko `label` ma przypisaną wartość. Assembler dostaje maksymalnie 20 wyników. Dodatkowy wiersz pozwala stwierdzić, czy istnieje kolejna strona. Kursor pochodzi z ostatniego zwróconego wiersza.
+Each call runs one SQL statement. The database orders by minutes descending, then label and ID ascending. SQL reads `label`, `minutes` and `id`, while the public DTO exposes only the requested label. The assembler sees at most 20 visible rows. An extra row detects further results. The next token comes from the last visible row and the previous token from the first. Call `cursor(limit, token)` in either direction. A backward read reverses comparisons and database order, then restores display order before assembly.
 
-Wybierz `cursor` przy ładowaniu kolejnych rekordów bez liczenia całości. `paged` obsługuje skok do numeru strony i liczbę wszystkich wyników, a `sliced` działa od podanego przesunięcia. Na ostatniej stronie `getNextCursor()` zwraca `null`. W kolejnych żądaniach zachowaj filtry i sortowanie.
+Check `hasPrevious()` and `hasNext()`. The first page has no previous cursor, the last has no next cursor, and an empty result has neither. A continuation uses `EXISTS` in the same statement to check the opposite side under the current filters. The `activeLabels` example traverses three pages and returns to the first.
 
-Token Base64 zawiera wartości kluczy, również tych pominiętych w DTO. Jest czytelny i niepodpisany. Przy każdym żądaniu ponownie stosuj ograniczenia dostępu. Przy wystawianiu API z wrażliwymi polami sortowania zabezpiecz token w warstwie aplikacji. Zmiana klucza sortowania podczas przeglądania może przesunąć rekord między stronami.
+Use `cursor` for sequential access, `paged` for page numbers and totals, and `sliced` for offsets without a total count. Keep the same filters and order across requests. Changes to ordering values can move records between pages. The unsigned Base64 token contains readable sort keys, including unselected fields. Reapply access restrictions on each call and protect sensitive keys at the API boundary.
 
-## DTO i assemblery
+## DTOs and assemblers
 
 ```java
 var created = dispatcher.execute(ExampleEntityCreateCommandDTO.builder()
@@ -112,42 +113,46 @@ var query = ExampleEntityQueryDTO.builder()
 var rows = dispatcher.perform(query, ResultStrategy.all());
 ```
 
-[ExampleEntityQueryAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQueryAssembler.java) zmienia publiczne nazwy na gettery encji. [ExampleEntityDTOAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityDTOAssembler.java) używa `StandardMapper` i jest wspólny dla odczytu oraz obu komend. DTO ma pola typu `Boolean` i `Integer`, więc pominięte pole ma wartość `null` i można je odróżnić od `false` lub `0`. Model DTO ma stały zestaw pól. Przy odczycie sam wynik DTO nie rozróżnia pominiętej kolumny od SQL `NULL`.
+[ExampleEntityQueryAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQueryAssembler.java) translates public column names to entity getters. [ExampleEntityDTOAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityDTOAssembler.java) uses `StandardMapper` for the query and both commands. The DTO uses nullable `Boolean` and `ExampleMinutes`. Omitted fields and SQL NULL both appear as null.
 
-| Operacja autonomiczna | Assembler wejścia | Co się dzieje |
-|---|---|---|
-| [ExampleEntityCreateCommand](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommand.java) | [ExampleEntityCreateCommandAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandAssembler.java) | Tworzy encję i zapisuje ją przez `DatabaseCommand.create`. |
-| [ExampleEntityUpdateCommand](src/main/java/com/filipmikolajzeglen/example/ExampleEntityUpdateCommand.java) | [ExampleEntityUpdateCommandAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityUpdateCommandAssembler.java) | Pobiera pełną encję po ID i wywołuje `update`. JPA zapisuje zmianę przy zatwierdzeniu transakcji. |
-| [ExampleEntityQuery](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQuery.java) | [ExampleEntityQueryAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQueryAssembler.java) | Przekazuje wybrane kolumny i opcjonalne filtry do `DatabaseQuery`. |
+| Autonomous operation | Input assembler | Behaviour |
+| --- | --- | --- |
+| [ExampleEntityCreateCommand](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommand.java) | [ExampleEntityCreateCommandAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandAssembler.java) | Persists the new entity with `DatabaseCommand.create`. |
+| [ExampleEntityUpdateCommand](src/main/java/com/filipmikolajzeglen/example/ExampleEntityUpdateCommand.java) | [ExampleEntityUpdateCommandAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityUpdateCommandAssembler.java) | Loads the full entity by ID and calls `update`. JPA writes changes at transaction commit. |
+| [ExampleEntityQuery](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQuery.java) | [ExampleEntityQueryAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQueryAssembler.java) | Passes selected columns and optional filters to `DatabaseQuery`. |
 
-[ExampleEntity](src/main/java/com/filipmikolajzeglen/example/ExampleEntity.java) wymaga gotowych wartości domenowych przy tworzeniu i zachowuje pominięte pola przy zmianie. `@Version` chroni zapis przy równoczesnej modyfikacji. Spring rejestruje assemblery dzięki `@Component` i `@EnableCqrs`. Komendy implementują `execute`, a zapytanie `perform`.
+[ExampleEntity](src/main/java/com/filipmikolajzeglen/example/ExampleEntity.java) requires domain values on creation and preserves omitted fields on update. `@Version` protects concurrent writes. Spring registers assemblers using `@Component` and `@EnableCqrs`. Commands implement `execute` and the query implements `perform`.
 
-## JSON komendy częściowej aktualizacji
+## Partial update JSON
 
-Spring Boot rejestruje moduł Jacksona dostarczony przez `@EnableCqrs`. [ExampleConfiguration](src/main/java/com/filipmikolajzeglen/example/ExampleConfiguration.java) rejestruje dwa beany `ScalarCodec` dla ID i minut. Zapis `30` jest poprawny, a `30.0`, `30.5`, `"30"` i liczby spoza zakresu typu są odrzucane przed wysłaniem SQL. Test odczytuje poniższe postacie DTO, przekazuje je do dispatchera i sprawdza wynik w PostgreSQL.
+`@EnableCqrs` supplies the Jackson module. [ExampleConfiguration](src/main/java/com/filipmikolajzeglen/example/ExampleConfiguration.java) registers two `ScalarCodec` beans for IDs and minutes. `30` is valid. `30.0`, `30.5`, `"30"` and overflow fail before SQL. The first command preserves the description.
 
 ```json
 {"id":1,"minutes":{"value":30}}
 ```
 
-Powyższa komenda zachowa poprzedni opis. Kolejna wyczyści sam opis.
+The second command clears just the description.
 
 ```json
 {"id":1,"description":{"value":null}}
 ```
 
-`"description":{}` oznacza pominięcie pola. Surowe `"description":null` jest niepoprawne, ponieważ DTO wymaga kontenera.
+`"description":{}` omits the field. A bare `"description":null` is invalid because the wrapper is required.
 
-## Uruchomienie
+## Where does the transaction end?
 
-Przygotuj JDK 21, Maven, Docker oraz `fmz-parent:2.0.4`. Po zainstalowaniu bieżących bibliotek FMZ uruchom w katalogu projektu `mvn clean test`. Testcontainers tworzy osobny kontener PostgreSQL 16.
+The last two tests in [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) use the same [failing assembler](src/test/java/com/filipmikolajzeglen/example/MappingFailureCommandAssembler.java) after PostgreSQL generates an ID. A public command dispatched through `CommandAssembler` still has an active transaction. The exception rolls the insert back. For a standalone `CommandAdapter` without an outer transaction the insert has already committed. Retrying the whole command could duplicate it.
 
-Jeżeli budujesz biblioteki od początku z sąsiednich katalogów, w PowerShellu użyj poniższych poleceń.
+Each call for a cursor page is a separate read unless the caller supplies a wider transaction. The cursor carries a position across calls. It does not preserve a database snapshot.
+
+## Run locally
+
+Prepare Java 21, Maven, Docker and `fmz-parent:2.0.4`. With the FMZ dependencies installed, run `mvn clean test`. Testcontainers starts PostgreSQL 16. To build the dependencies from sibling directories in PowerShell, run the following from this repository.
 
 ```powershell
 foreach ($project in 'fmz-values','fmz-cqrs-core','fmz-cqrs-persistence','fmz-cqrs-spring','fmz-assemblers') {
     mvn -f "../$project/pom.xml" clean install
-    if ($LASTEXITCODE -ne 0) { throw "Nie udało się zbudować $project" }
+    if ($LASTEXITCODE -ne 0) { throw "Could not build $project" }
 }
 mvn clean test
 ```
