@@ -7,7 +7,10 @@ import com.filipmikolajzeglen.cqrs.core.CursorResult;
 import com.filipmikolajzeglen.cqrs.core.Dispatcher;
 import com.filipmikolajzeglen.cqrs.core.ExecutionContext;
 import com.filipmikolajzeglen.cqrs.core.ResultStrategy;
+import com.filipmikolajzeglen.cqrs.persistence.inbox.InboxResult;
+import com.filipmikolajzeglen.cqrs.persistence.kafka.KafkaInbox;
 import com.filipmikolajzeglen.values.Input;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 
 import static com.filipmikolajzeglen.example.ExampleEntityColumn.LABEL;
 import static com.filipmikolajzeglen.example.ExampleEntityColumn.MINUTES;
@@ -44,6 +47,12 @@ record ExampleEntityUsage(Dispatcher dispatcher)
       var strategy = token == null ? ResultStrategy.<ExampleEntityDTO>cursor(limit)
             : ResultStrategy.<ExampleEntityDTO>cursor(limit, token);
       return dispatcher.perform(query, strategy.orderedByDesc("minutes"));
+   }
+
+   /** Acknowledge the record only after the receiving transaction commits. */
+   InboxResult receiveFromKafka(ConsumerRecord<String, String> record)
+   {
+      return dispatcher.execute(KafkaInbox.receive(ExampleEntityEventSubscriber.SUBSCRIBER, record));
    }
 
    ExampleEntityDTO createWithCorrelation(UUID requestId)

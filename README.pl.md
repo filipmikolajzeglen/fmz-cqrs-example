@@ -196,15 +196,38 @@ return entity;
 @Bean
 OutboxContext outboxContext()
 {
-   return OutboxContext.of(ExampleEntityContext.CORRELATION_ID);
+   return OutboxContext.of(ExampleEntityContext.CORRELATION_ID).withCausationId();
 }
 ```
 
 Przykład zapisuje `correlationId` w `fmz_outbox.metadata_json` w tej samej transakcji co encję. [ExampleEntityOutboxSender](src/main/java/com/filipmikolajzeglen/example/ExampleEntityOutboxSender.java) przekazuje całą kopertę lokalnym odbiorcom Springa. Przy każdej próbie `message.metadata().get("correlationId")` zawiera pierwotny UUID jako tekst. Wywołanie bez klucza zapisuje SQL `NULL` i dostarcza pustą mapę. Dwie wiadomości o tej samej korelacji nadal tworzą dwa wpisy dziennika, ponieważ Inbox rozpoznaje duplikaty po odbiorcy i identyfikatorze wiadomości.
 
-Dla bazy z poprzedniej wersji wykonaj wcześniej [outbox-add-metadata.sql](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/src/main/resources/fmz/outbox-add-metadata.sql). Przykład nie odtwarza metadanych w kontekście wątku odbiorcy ani nie przesyła ich w nagłówkach Kafki.
+Dla bazy z poprzedniej wersji wykonaj wcześniej [outbox-add-metadata.sql](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/src/main/resources/fmz/outbox-add-metadata.sql).
 
 ## Transactional Inbox
+
+Odbiorca jawnie wybiera korelację i przyczynę dla dostaw lokalnych oraz Kafki.
+
+```java
+@Bean
+InboxContext inboxContext()
+{
+   return InboxContext.of(ExampleEntityContext.CORRELATION_ID, InboxContext.CAUSATION_ID);
+}
+```
+
+[ExampleEntityLogCreationCommandExecutor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityLogCreationCommandExecutor.java) odczytuje `ExecutionContextProvider.current()` w transakcji odbiorcy. [example-creation-log.sql](src/main/resources/example-creation-log.sql) dodaje trzy opcjonalne kolumny UUID również do istniejącej tabeli przykładu. `message_id` pochodzi z koperty. Brakujące `correlation_id` i `causation_id` pozostają puste. Ponowna dostawa nie tworzy drugiego wpisu. Treść `example-entity.created.v1` nadal jest liczbą.
+
+[ExampleEntityUsage](src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java) pokazuje też konsumenta Kafki. Domyślnie aplikacja używa lokalnego transportu Springa. Klient Kafki jest zależnością testową, więc przykład nie wymaga brokera.
+
+```java
+InboxResult receiveFromKafka(ConsumerRecord<String, String> record)
+{
+   return dispatcher.execute(KafkaInbox.receive(ExampleEntityEventSubscriber.SUBSCRIBER, record));
+}
+```
+
+Wspólny identyfikator odbiorcy sprawia, że lokalne powtórzenie wiadomości z Kafki jest duplikatem. Offset zatwierdź dopiero po zatwierdzeniu transakcji odbiorcy. Dla wiadomości publikowanych podczas tej dostawy `withCausationId()` wpisuje UUID bieżącej koperty jako bezpośrednią przyczynę. [Test integracyjny Kafki](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/src/test/groovy/com/filipmikolajzeglen/cqrs/persistence/kafka/KafkaDeliverySpec.groovy) pokazuje działanie prawdziwego brokera i trzech powiązanych wiadomości.
 
 [ExampleConfiguration](src/main/java/com/filipmikolajzeglen/example/ExampleConfiguration.java) rejestruje subskrypcję. [ExampleEntityEventSubscriber](src/main/java/com/filipmikolajzeglen/example/ExampleEntityEventSubscriber.java) przekazuje każdą dostawę do dispatchera.
 

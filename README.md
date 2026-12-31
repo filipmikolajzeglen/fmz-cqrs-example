@@ -188,15 +188,38 @@ return entity;
 @Bean
 OutboxContext outboxContext()
 {
-   return OutboxContext.of(ExampleEntityContext.CORRELATION_ID);
+   return OutboxContext.of(ExampleEntityContext.CORRELATION_ID).withCausationId();
 }
 ```
 
 The example writes `correlationId` to `fmz_outbox.metadata_json` in the same transaction as the entity. [ExampleEntityOutboxSender](src/main/java/com/filipmikolajzeglen/example/ExampleEntityOutboxSender.java) forwards the entire envelope to local Spring listeners. `message.metadata().get("correlationId")` contains the original UUID as text on every retry. A call without that key writes SQL `NULL` and delivers an empty map. Two messages with the same correlation ID still produce two audit entries because Inbox deduplicates by subscriber and message ID.
 
-For a database created by the previous version, apply [outbox-add-metadata.sql](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/src/main/resources/fmz/outbox-add-metadata.sql) first. This example does not restore metadata into the receiving dispatcher's thread or forward it as Kafka headers.
+For a database created by the previous version, apply [outbox-add-metadata.sql](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/src/main/resources/fmz/outbox-add-metadata.sql) first.
 
 ## Transactional Inbox
+
+The receiver explicitly imports correlation and causation for local and Kafka deliveries.
+
+```java
+@Bean
+InboxContext inboxContext()
+{
+   return InboxContext.of(ExampleEntityContext.CORRELATION_ID, InboxContext.CAUSATION_ID);
+}
+```
+
+[ExampleEntityLogCreationCommandExecutor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityLogCreationCommandExecutor.java) reads `ExecutionContextProvider.current()` in the receiving transaction. [example-creation-log.sql](src/main/resources/example-creation-log.sql) adds three nullable UUID columns, including for an existing example table. `message_id` comes from the envelope. `correlation_id` and `causation_id` stay null when absent. Redelivery writes no second audit row. The original `example-entity.created.v1` payload stays numeric.
+
+[ExampleEntityUsage](src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java) also demonstrates a Kafka consumer. The application uses local Spring delivery by default. Kafka clients are test-scoped, so the example does not require a broker.
+
+```java
+InboxResult receiveFromKafka(ConsumerRecord<String, String> record)
+{
+   return dispatcher.execute(KafkaInbox.receive(ExampleEntityEventSubscriber.SUBSCRIBER, record));
+}
+```
+
+The same subscriber ID makes a local replay of a Kafka message a duplicate. Commit offsets only after the receiving transaction commits. For messages published from this delivery, `withCausationId()` sets the current envelope UUID as the immediate cause. See [the Kafka integration test](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/src/test/groovy/com/filipmikolajzeglen/cqrs/persistence/kafka/KafkaDeliverySpec.groovy) for a real broker and three linked messages.
 
 [ExampleConfiguration](src/main/java/com/filipmikolajzeglen/example/ExampleConfiguration.java) registers a subscription. [ExampleEntityEventSubscriber](src/main/java/com/filipmikolajzeglen/example/ExampleEntityEventSubscriber.java) delegates every delivery to the dispatcher.
 

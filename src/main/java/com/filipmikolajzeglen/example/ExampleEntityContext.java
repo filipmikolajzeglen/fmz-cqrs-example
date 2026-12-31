@@ -4,7 +4,7 @@ import java.util.UUID;
 
 import com.filipmikolajzeglen.cqrs.core.ContextKey;
 
-/** ExampleConfiguration also selects this correlation ID for durable outbox delivery. */
+/** ExampleConfiguration selects the same key for outgoing and incoming messages. */
 public final class ExampleEntityContext
 {
    public static final ContextKey<UUID> CORRELATION_ID = ContextKey.forAfterCommit("correlationId", UUID.class);

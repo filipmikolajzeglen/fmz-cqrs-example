@@ -86,6 +86,9 @@ class OutboxDeliverySpec extends Specification {
       }
       db.queryForObject('select message_id from fmz_inbox', String) == id
       db.queryForObject('select entity_id from example_creation_log', Long) == result.id.value()
+      db.queryForObject('select correlation_id from example_creation_log', UUID) == correlation
+      db.queryForObject('select message_id from example_creation_log', UUID).toString() == id
+      db.queryForObject('select causation_id from example_creation_log', UUID) == null
       events.size() == 3
       events.every { it.metadata() == [correlationId: correlation.toString()] }
       id != correlation.toString()

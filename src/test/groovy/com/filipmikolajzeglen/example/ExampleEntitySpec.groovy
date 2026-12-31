@@ -16,8 +16,10 @@ import com.filipmikolajzeglen.cqrs.core.ExecutionContextProvider
 import com.filipmikolajzeglen.cqrs.core.Order
 import com.filipmikolajzeglen.cqrs.core.ResultStrategy
 import com.filipmikolajzeglen.cqrs.persistence.event.EventReceiveCommand
+import com.filipmikolajzeglen.cqrs.persistence.inbox.InboxContext
 import com.filipmikolajzeglen.cqrs.persistence.inbox.InboxResult
 import com.filipmikolajzeglen.cqrs.persistence.inbox.ProcessInboxMessageCommand
+import com.filipmikolajzeglen.cqrs.persistence.kafka.KafkaInbox
 import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxMessage
 import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxSender
 import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxSettings
@@ -29,6 +31,7 @@ import com.filipmikolajzeglen.values.validation.ValidationErrors
 import jakarta.persistence.EntityManagerFactory
 import jakarta.persistence.PersistenceException
 import jakarta.validation.ConstraintViolationException
+import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.hibernate.resource.jdbc.spi.StatementInspector
 import org.springframework.boot.test.util.TestPropertyValues
 import org.springframework.context.annotation.AnnotationConfigApplicationContext
@@ -859,5 +862,78 @@ class ExampleEntitySpec extends Specification {
       messageCount() == 0
       notifications.receipts.empty
       dispatcher.executionContext().find(key).empty
+   }
+
+   def 'the local subscriber restores only delivery metadata and returns to the caller after duplicate and legacy messages'() {
+      given:
+      def db = spring.getBean(JdbcTemplate)
+      def correlation = UUID.randomUUID()
+      def cause = UUID.randomUUID()
+      def key = ExampleEntityContext.CORRELATION_ID
+      def parent = UUID.randomUUID()
+      def scope = ExecutionContext.empty().with(key, parent)
+      def event = new OutboxMessage(UUID.randomUUID(), 'example-entity.created.v1', '52',
+            [correlationId: correlation.toString(), causationId: cause.toString()])
+      def legacy = new OutboxMessage(UUID.randomUUID(), event.topic(), '53')
+      def sender = spring.getBean(OutboxSender)
+      def contexts = spring.getBean(ExecutionContextProvider)
+
+      when:
+      contexts.runWith(scope) {
+         sender.send(event)
+         sender.send(event)
+         assert contexts.current().require(key) == parent
+         sender.send(legacy)
+         assert contexts.current().require(key) == parent
+         assert contexts.current().find(InboxContext.MESSAGE_ID).empty
+      }
+
+      then:
+      db.queryForObject('select message_id from example_creation_log where entity_id=52', UUID) == event.id()
+      db.queryForObject('select correlation_id from example_creation_log where entity_id=52', UUID) == correlation
+      db.queryForObject('select causation_id from example_creation_log where entity_id=52', UUID) == cause
+      db.queryForObject('select message_id from example_creation_log where correlation_id is null and causation_id is null', UUID) == legacy.id()
+      db.queryForObject('select count(*) from fmz_inbox', Long) == 2
+      contexts.current().find(key).empty
+   }
+
+   def 'a malformed correlation cannot reserve an Inbox ID and a corrected redelivery succeeds'() {
+      given:
+      def id = UUID.randomUUID()
+      def db = spring.getBean(JdbcTemplate)
+      def command = { value -> EventReceiveCommand.of(ExampleEntityEventSubscriber.SUBSCRIBER,
+            new OutboxMessage(id, 'example-entity.created.v1', '7', [correlationId: value])) }
+      def valid = UUID.randomUUID()
+
+      when:
+      dispatcher.execute(command('1-1-1-1-1'))
+
+      then:
+      thrown(IllegalArgumentException)
+      db.queryForObject('select count(*) from fmz_inbox', Long) == 0
+      db.queryForObject('select count(*) from example_creation_log', Long) == 0
+      dispatcher.execute(command(valid.toString())) == InboxResult.PROCESSED
+      db.queryForObject('select correlation_id from example_creation_log', UUID) == valid
+   }
+
+   def 'Kafka and local delivery share the same recipient, correlation and idempotency key'() {
+      given:
+      def db = spring.getBean(JdbcTemplate)
+      def id = UUID.randomUUID()
+      def correlation = UUID.randomUUID()
+      def cause = UUID.randomUUID()
+      def metadata = [correlationId: correlation.toString(), causationId: cause.toString()]
+      def record = new ConsumerRecord('example-entity.created.v1', 0, 15L, 'entity-7', '7')
+      record.headers().add(KafkaInbox.MESSAGE_ID, id.toString().getBytes('UTF-8'))
+      record.headers().add(KafkaInbox.METADATA, mapper.writeValueAsBytes(metadata))
+
+      expect:
+      client.receiveFromKafka(record) == InboxResult.PROCESSED
+      dispatcher.execute(EventReceiveCommand.of(ExampleEntityEventSubscriber.SUBSCRIBER,
+            new OutboxMessage(id, record.topic(), record.value(), metadata))) == InboxResult.DUPLICATE
+      db.queryForObject('select correlation_id from example_creation_log', UUID) == correlation
+      db.queryForObject('select message_id from example_creation_log', UUID) == id
+      db.queryForObject('select causation_id from example_creation_log', UUID) == cause
+      dispatcher.executionContext().find(ExampleEntityContext.CORRELATION_ID).empty
    }
 }

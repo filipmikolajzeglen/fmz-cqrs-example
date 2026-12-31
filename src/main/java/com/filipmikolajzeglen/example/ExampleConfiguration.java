@@ -1,6 +1,7 @@
 package com.filipmikolajzeglen.example;
 
 import com.filipmikolajzeglen.cqrs.core.event.EventSubscription;
+import com.filipmikolajzeglen.cqrs.persistence.inbox.InboxContext;
 import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxContext;
 import com.filipmikolajzeglen.cqrs.spring.EnableCqrs;
 import com.filipmikolajzeglen.values.ScalarCodec;
@@ -20,7 +21,13 @@ public class ExampleConfiguration
    @Bean
    OutboxContext outboxContext()
    {
-      return OutboxContext.of(ExampleEntityContext.CORRELATION_ID);
+      return OutboxContext.of(ExampleEntityContext.CORRELATION_ID).withCausationId();
+   }
+
+   @Bean
+   InboxContext inboxContext()
+   {
+      return InboxContext.of(ExampleEntityContext.CORRELATION_ID, InboxContext.CAUSATION_ID);
    }
 
    @Bean
