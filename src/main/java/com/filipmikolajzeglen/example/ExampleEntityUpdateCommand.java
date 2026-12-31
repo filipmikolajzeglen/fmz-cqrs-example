@@ -4,19 +4,21 @@ import com.filipmikolajzeglen.cqrs.core.AutonomousCommand;
 import com.filipmikolajzeglen.cqrs.core.AutonomousCommandContext;
 import com.filipmikolajzeglen.cqrs.core.ResultStrategy;
 import com.filipmikolajzeglen.values.Input;
+import jakarta.validation.constraints.NotNull;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 
 @RequiredArgsConstructor
 final class ExampleEntityUpdateCommand extends AutonomousCommand<ExampleEntity>
 {
-   private final long id;
    @NonNull
-   private final Input<String> label;
+   private final ExampleEntityId id;
    @NonNull
-   private final Input<Integer> minutes;
+   private final Input<@NotNull ExampleLabel> label;
    @NonNull
-   private final Input<Boolean> active;
+   private final Input<@NotNull ExampleMinutes> minutes;
+   @NonNull
+   private final Input<@NotNull Boolean> active;
    @NonNull
    private final Input<String> description;
 

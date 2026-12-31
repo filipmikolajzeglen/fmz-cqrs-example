@@ -7,9 +7,9 @@ import lombok.Setter;
 @Setter
 public final class ExampleEntityDTO
 {
-   private Long id;
+   private ExampleEntityId id;
    private String label;
-   private Integer minutes;
+   private ExampleMinutes minutes;
    private Boolean active;
    private String description;
 }

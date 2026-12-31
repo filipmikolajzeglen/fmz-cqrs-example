@@ -14,6 +14,7 @@ record ExampleEntityQueryAssembler(ExampleEntityDTOAssembler resultAssembler)
       return ExampleEntityQuery.builder()
             .withId(dto.getId())
             .withActive(dto.getActive())
+            .withMinutes(dto.getMinutes())
             .withColumns(dto.getColumns().map(columns -> columns.stream()
                   .<Getter<ExampleEntity, ?>>map(column -> column.getter).toList()))
             .build();

@@ -7,9 +7,15 @@ import com.filipmikolajzeglen.cqrs.core.Order
 import com.filipmikolajzeglen.cqrs.core.ResultStrategy
 import com.filipmikolajzeglen.values.Choice
 import com.filipmikolajzeglen.values.Input
+import com.filipmikolajzeglen.values.InvalidValueException
+import com.filipmikolajzeglen.values.validation.ValidationErrors
+import jakarta.persistence.EntityManagerFactory
+import jakarta.persistence.PersistenceException
+import jakarta.validation.ConstraintViolationException
 import org.hibernate.resource.jdbc.spi.StatementInspector
 import org.springframework.boot.test.util.TestPropertyValues
 import org.springframework.context.annotation.AnnotationConfigApplicationContext
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.jdbc.core.JdbcTemplate
 import org.testcontainers.containers.PostgreSQLContainer
 import spock.lang.Shared
@@ -67,7 +73,7 @@ class ExampleEntitySpec extends Specification {
 
    private ExampleEntityDTO create(String label = 'A', int minutes = 15, boolean active = true) {
       dispatcher.execute(ExampleEntityCreateCommandDTO.builder()
-            .withLabel(label).withMinutes(minutes).withActive(Choice.of(active)).build())
+            .withLabel(label).withMinutes(new ExampleMinutes(minutes)).withActive(Choice.of(active)).build())
    }
 
    def "Java client creates, updates and reads the full DTO by ID"() {
@@ -75,9 +81,9 @@ class ExampleEntitySpec extends Specification {
       def result = client.createAndUpdate()
 
       then:
-      result.id > 0
+      result.id.value() > 0
       result.label == 'B'
-      result.minutes == 30
+      result.minutes == new ExampleMinutes(30)
       result.active == false
    }
 
@@ -92,8 +98,8 @@ class ExampleEntitySpec extends Specification {
       def rows = client.activeEntities()
 
       then:
-      rows*.label == ['A', 'B']
-      rows*.minutes == [30, 15]
+      rows*.label == [new ExampleLabel('A'), new ExampleLabel('B')]
+      rows*.minutes == [new ExampleMinutes(30), new ExampleMinutes(15)]
       rows.every { it.id == null && it.active == null && it.version == null }
       Statements.sql.size() == 1
       Statements.columns() == ['label', 'minutes']
@@ -103,7 +109,7 @@ class ExampleEntitySpec extends Specification {
       def views = client.activeDTOs()
 
       then:
-      views*.label == rows*.label
+      views*.label == rows.collect { it.label.value() }
       views*.minutes == rows*.minutes
       views.every { it.id == null && it.active == null }
       Statements.sql.size() == 1
@@ -119,9 +125,9 @@ class ExampleEntitySpec extends Specification {
       def row = dispatcher.perform(query, ResultStrategy.single())
 
       then:
-      row.id == saved.id
-      row.label == 'Full'
-      row.minutes == 45
+      row.id == (row instanceof ExampleEntity ? saved.id.value() : saved.id)
+      row.label == (row instanceof ExampleEntity ? new ExampleLabel('Full') : 'Full')
+      row.minutes == new ExampleMinutes(45)
       row.active == false
       Statements.columns().toSet() == ['id', 'label', 'minutes', 'active', 'description', 'version'] as Set
 
@@ -163,14 +169,14 @@ class ExampleEntitySpec extends Specification {
 
       when:
       def updated = dispatcher.execute(ExampleEntityUpdateCommandDTO.builder().withId(id)
-            .withLabel(Input.of(' New ')).withMinutes(Input.of(25)).withActive(Input.of(false)).build())
+            .withLabel(Input.of(' New ')).withMinutes(Input.of(new ExampleMinutes(25))).withActive(Input.of(false)).build())
 
       then:
       before.id == id && before.minutes == null
-      updated.id == id && updated.label == 'New' && updated.minutes == 25 && updated.active == false
+      updated.id == id && updated.label == 'New' && updated.minutes == new ExampleMinutes(25) && updated.active == false
       Statements.columns().containsAll(['id', 'label', 'minutes', 'active', 'description', 'version'])
       def persisted = dispatcher.perform(ExampleEntityQuery.builder().withId(Input.of(id)).build(), ResultStrategy.single())
-      persisted.label == 'New' && persisted.minutes == 25 && persisted.active == false
+      persisted.label == new ExampleLabel('New') && persisted.minutes == new ExampleMinutes(25) && persisted.active == false
    }
 
    def "invalid changes are rejected without overwriting the previous state"() {
@@ -179,17 +185,19 @@ class ExampleEntitySpec extends Specification {
 
       when:
       dispatcher.execute(ExampleEntityUpdateCommandDTO.builder().withId(id)
-            .withLabel(Input.of(' ')).withMinutes(Input.of(20)).withActive(Input.of(false)).build())
+            .withLabel(Input.of(' ')).withMinutes(Input.of(new ExampleMinutes(20))).withActive(Input.of(false)).build())
 
       then:
-      thrown(IllegalArgumentException)
+      def badLabel = thrown(ConstraintViolationException)
+      ValidationErrors.from(badLabel)*.path == ['label']
       dispatcher.perform(ExampleEntityQueryDTO.builder().withId(Input.of(id)).build(), ResultStrategy.single()).label == 'A'
 
       when:
       create('Invalid', 0)
 
       then:
-      thrown(IllegalArgumentException)
+      def badDuration = thrown(InvalidValueException)
+      badDuration.code == 'minutes.positive'
       dispatcher.perform(ExampleEntityQueryDTO.builder().build(), ResultStrategy.count()) == 1L
    }
 
@@ -230,8 +238,8 @@ class ExampleEntitySpec extends Specification {
       def id = create().id
       def query = ExampleEntityQueryDTO.builder().withId(Input.of(id)).build()
       def set = ExampleEntityUpdateCommandDTO.builder().withId(id).withDescription(Input.of('Keep')).build()
-      def omit = mapper.readValue('{"id":' + id + ',"minutes":{"value":30}}', ExampleEntityUpdateCommandDTO)
-      def clear = mapper.readValue('{"id":' + id + ',"description":{"value":null}}', ExampleEntityUpdateCommandDTO)
+      def omit = mapper.readValue('{"id":' + id.value() + ',"minutes":{"value":30}}', ExampleEntityUpdateCommandDTO)
+      def clear = mapper.readValue('{"id":' + id.value() + ',"description":{"value":null}}', ExampleEntityUpdateCommandDTO)
 
       expect:
       dispatcher.execute(set).description == 'Keep'
@@ -246,7 +254,7 @@ class ExampleEntitySpec extends Specification {
 
       then:
       row.description == null
-      row.label == 'A' && row.minutes == 30 && row.active
+      row.label == 'A' && row.minutes == new ExampleMinutes(30) && row.active
    }
 
    def "explicit null cannot replace required values or trigger a fallback"() {
@@ -254,18 +262,20 @@ class ExampleEntitySpec extends Specification {
       def id = create().id
 
       when:
-      dispatcher.execute(ExampleEntityCreateCommandDTO.builder().withLabel('B').withMinutes(12)
+      dispatcher.execute(ExampleEntityCreateCommandDTO.builder().withLabel('B').withMinutes(new ExampleMinutes(12))
             .withActive(Choice.of(null)).build())
 
       then:
-      thrown(NullPointerException)
+      def invalidChoice = thrown(ConstraintViolationException)
+      ValidationErrors.from(invalidChoice)*.path == ['active']
 
       when:
       dispatcher.execute(ExampleEntityUpdateCommandDTO.builder().withId(id).withLabel(Input.of('B'))
             .withMinutes(Input.of(null)).build())
 
       then:
-      thrown(NullPointerException)
+      def invalidInput = thrown(ConstraintViolationException)
+      ValidationErrors.from(invalidInput)*.path == ['minutes']
       dispatcher.perform(ExampleEntityQueryDTO.builder().build(), ResultStrategy.single()).label == 'A'
    }
 
@@ -296,5 +306,111 @@ class ExampleEntitySpec extends Specification {
 
       then:
       thrown(NullPointerException)
+   }
+
+   def "a typed filter and one-column projection preserve the VO and scalar JSON contract"() {
+      given:
+      def saved = create('  A  ', 1441)
+      create('B', 5)
+      def json = mapper.writeValueAsString(saved)
+      def dto = mapper.readValue('{"minutes":{"value":1441},"columns":{"value":["MINUTES"]}}', ExampleEntityQueryDTO)
+      Statements.sql.clear()
+
+      when:
+      def result = dispatcher.perform(dto, ResultStrategy.single())
+
+      then:
+      saved.label == 'A'
+      mapper.readTree(json).get('id').longValue() == saved.id.value()
+      mapper.readTree(json).get('minutes').intValue() == 1441
+      result.minutes == new ExampleMinutes(1441)
+      result.label == null && result.id == null
+      Statements.columns() == ['minutes']
+      dispatcher.perform(dto, ResultStrategy.count()) == 1
+      dispatcher.perform(ExampleEntityQuery.builder().withMinutes(Input.of(new ExampleMinutes(5))).build(),
+            ResultStrategy.single()).label == new ExampleLabel('B')
+      spring.getBean(JdbcTemplate).queryForObject('select minutes from example_entity where id=?',
+            Integer, saved.id.value()) == 1441
+   }
+
+   def "invalid input fails before SQL at the public and internal boundaries"() {
+      when:
+      dispatcher.perform(ExampleEntityQueryDTO.builder().withId(Input.of(null)).build(), ResultStrategy.all())
+
+      then:
+      def outer = thrown(ConstraintViolationException)
+      outer.constraintViolations.first().rootBeanClass == ExampleEntityQueryDTO
+      Statements.sql.empty
+
+      when:
+      dispatcher.perform(ExampleEntityQuery.builder().withId(Input.of(null)).build(), ResultStrategy.all())
+
+      then:
+      def inner = thrown(ConstraintViolationException)
+      inner.constraintViolations.first().rootBeanClass == ExampleEntityQuery
+      Statements.sql.empty
+
+      when:
+      dispatcher.execute(new ExampleEntityCreateCommand(new ExampleLabel('Valid'), new ExampleMinutes(1), Choice.of(null)))
+
+      then:
+      def command = thrown(ConstraintViolationException)
+      command.constraintViolations.first().rootBeanClass == ExampleEntityCreateCommand
+      Statements.sql.empty
+   }
+
+   def "JSON cannot truncate fractions or accept a malformed value"() {
+      when:
+      mapper.readValue(json, ExampleEntityUpdateCommandDTO)
+
+      then:
+      thrown(JsonMappingException)
+      Statements.sql.empty
+
+      where:
+      json << ['{"id":1,"minutes":{"value":15.9}}', '{"id":1.1}', '{"id":1,"minutes":{"value":0}}',
+               '{"id":1,"minutes":{"value":"15"}}', '{"id":9223372036854775808}']
+   }
+
+   def "PostgreSQL protects required data even when the Java factory is bypassed"() {
+      when:
+      spring.getBean(JdbcTemplate).update(
+            'insert into example_entity(label, minutes, active, version) values (?, ?, true, 0)', label, minutes)
+
+      then:
+      thrown(DataIntegrityViolationException)
+
+      where:
+      label | minutes
+      'X'   | 0
+      '  '  | 1
+      'X'   | null
+   }
+
+   def "a domain failure has a stable code and does not echo the original input"() {
+      when:
+      new ExampleLabel('   ')
+
+      then:
+      def problem = thrown(InvalidValueException)
+      problem.at('label').code() == 'label.blank'
+      problem.at('label').path() == 'label'
+   }
+
+   def "JPA revalidates a malformed row during hydration"() {
+      given:
+      def em = spring.getBean(EntityManagerFactory).createEntityManager()
+
+      when:
+      em.createNativeQuery('''select 777::bigint as id, 0::bigint as version, 'valid' as label,
+                                     0 as minutes, true as active, null::varchar as description''', ExampleEntity).singleResult
+
+      then:
+      def failure = thrown(PersistenceException)
+      failure.cause instanceof InvalidValueException
+      failure.cause.code == 'minutes.positive'
+
+      cleanup:
+      em.close()
    }
 }

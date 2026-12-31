@@ -1,7 +1,9 @@
 package com.filipmikolajzeglen.example;
 
 import com.filipmikolajzeglen.cqrs.spring.EnableCqrs;
+import com.filipmikolajzeglen.values.ScalarCodec;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
 
@@ -11,4 +13,15 @@ import org.springframework.context.annotation.Configuration;
 @EnableCqrs
 public class ExampleConfiguration
 {
+   @Bean
+   ScalarCodec<ExampleEntityId, Long> exampleIdCodec()
+   {
+      return ScalarCodec.of(ExampleEntityId.class, Long.class, ExampleEntityId::value, ExampleEntityId::new);
+   }
+
+   @Bean
+   ScalarCodec<ExampleMinutes, Integer> exampleMinutesCodec()
+   {
+      return ScalarCodec.of(ExampleMinutes.class, Integer.class, ExampleMinutes::value, ExampleMinutes::new);
+   }
 }

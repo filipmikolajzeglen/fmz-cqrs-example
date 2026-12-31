@@ -16,6 +16,29 @@
 
   <dependencies>
     <dependency>
+      <groupId>jakarta.validation</groupId>
+      <artifactId>jakarta.validation-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.hibernate.validator</groupId>
+      <artifactId>hibernate-validator</artifactId>
+      <version>8.0.2.Final</version>
+      <scope>runtime</scope>
+      <!-- Hibernate ORM 7 supplies the compatible JBoss Logging version. -->
+      <exclusions>
+        <exclusion>
+          <groupId>org.jboss.logging</groupId>
+          <artifactId>jboss-logging</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.tomcat.embed</groupId>
+      <artifactId>tomcat-embed-el</artifactId>
+      <version>10.1.36</version>
+      <scope>runtime</scope>
+    </dependency>
+    <dependency>
       <groupId>com.filipmikolajzeglen</groupId>
       <artifactId>fmz-values</artifactId>
       <version>1.0.0-SNAPSHOT</version>

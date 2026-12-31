@@ -2,6 +2,8 @@ package com.filipmikolajzeglen.example;
 
 import com.filipmikolajzeglen.cqrs.core.Command;
 import com.filipmikolajzeglen.values.Input;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NonNull;
@@ -13,16 +15,16 @@ import lombok.extern.jackson.Jacksonized;
 public final class ExampleEntityUpdateCommandDTO extends Command<ExampleEntityDTO>
 {
    @NonNull
-   private final Long id;
+   private final ExampleEntityId id;
    @NonNull
    @Builder.Default
-   private final Input<String> label = Input.omitted();
+   private final Input<@NotBlank String> label = Input.omitted();
    @NonNull
    @Builder.Default
-   private final Input<Integer> minutes = Input.omitted();
+   private final Input<@NotNull ExampleMinutes> minutes = Input.omitted();
    @NonNull
    @Builder.Default
-   private final Input<Boolean> active = Input.omitted();
+   private final Input<@NotNull Boolean> active = Input.omitted();
    @NonNull
    @Builder.Default
    private final Input<String> description = Input.omitted();

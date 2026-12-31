@@ -34,11 +34,11 @@ record ExampleEntityUsage(Dispatcher dispatcher)
    ExampleEntityDTO createAndUpdate()
    {
       var created = dispatcher.execute(ExampleEntityCreateCommandDTO.builder()
-            .withLabel("A").withMinutes(15).build());
+            .withLabel("A").withMinutes(new ExampleMinutes(15)).build());
       dispatcher.execute(ExampleEntityUpdateCommandDTO.builder()
             .withId(created.getId())
             .withLabel(Input.of("B"))
-            .withMinutes(Input.of(30))
+            .withMinutes(Input.of(new ExampleMinutes(30)))
             .withActive(Input.of(false))
             .build());
 

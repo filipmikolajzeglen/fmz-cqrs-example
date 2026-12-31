@@ -2,6 +2,8 @@ package com.filipmikolajzeglen.example;
 
 import com.filipmikolajzeglen.cqrs.core.Command;
 import com.filipmikolajzeglen.values.Choice;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NonNull;
@@ -13,9 +15,11 @@ import lombok.extern.jackson.Jacksonized;
 public final class ExampleEntityCreateCommandDTO extends Command<ExampleEntityDTO>
 {
    @NonNull
+   @NotBlank
    private final String label;
-   private final int minutes;
+   @NonNull
+   private final ExampleMinutes minutes;
    @NonNull
    @Builder.Default
-   private final Choice<Boolean> active = Choice.useDefault();
+   private final Choice<@NotNull Boolean> active = Choice.useDefault();
 }

@@ -9,8 +9,8 @@ final class ExampleEntityDTOAssembler extends StandardMapper<ExampleEntity, Exam
    ExampleEntityDTOAssembler()
    {
       super(builder(ExampleEntity.class, ExampleEntityDTO.class)
-            .from(ExampleEntity::getId).sortableAs("id").to(ExampleEntityDTO::setId)
-            .from(ExampleEntity::getLabel).sortableAs("label").to(ExampleEntityDTO::setLabel)
+            .from(ExampleEntity::getId).sortableAs("id").nullSafe().convertWith(ExampleEntityId::new).to(ExampleEntityDTO::setId)
+            .from(ExampleEntity::getLabel).sortableAs("label").nullSafe().convertWith(ExampleLabel::value).to(ExampleEntityDTO::setLabel)
             .from(ExampleEntity::getMinutes).sortableAs("minutes").to(ExampleEntityDTO::setMinutes)
             .from(ExampleEntity::getActive).sortableAs("active").to(ExampleEntityDTO::setActive)
             .from(ExampleEntity::getDescription).sortableAs("description").to(ExampleEntityDTO::setDescription)

@@ -14,6 +14,20 @@ Typy `Input` i `Choice` pochodzą z pakietu `com.filipmikolajzeglen.values`. Ass
 
 Identyfikator aktualizacji jest wymagany. Jawny `null` w `label`, `minutes` lub `active` jest niedozwolony przy zapisie. Do odczytu z wynikiem 0..1 użyj `ResultStrategy.optional()`. Zwróci `java.util.Optional`.
 
+## Typy domenowe i walidacja
+
+| Pole | DTO w Javie | Model i baza |
+| --- | --- | --- |
+| `id` | `ExampleEntityId` | JPA generuje `Long`. Zapytanie rozwija ID przy budowaniu filtra. Assembler wyniku opakowuje odczytany identyfikator. |
+| `label` | `String` | [ExampleLabel](src/main/java/com/filipmikolajzeglen/example/ExampleLabel.java) odrzuca puste i białe napisy, usuwa skrajne białe znaki. Konwerter zapisuje tekst. |
+| `minutes` | `ExampleMinutes` | [ExampleMinutes](src/main/java/com/filipmikolajzeglen/example/ExampleMinutes.java) wymaga dodatniego `int`. [ExampleMinutesConverter](src/main/java/com/filipmikolajzeglen/example/ExampleMinutesConverter.java) zapisuje liczbę całkowitą i odtwarza VO tym samym konstruktorem. |
+
+W kodzie Java przekaż `new ExampleMinutes(15)` i `new ExampleEntityId(1L)`. W JSON nadal są to liczby. Assembler aktualizacji przekształca `Input<String>` w `Input<ExampleLabel>` przez `Assembler.input`. Przekazuje gotowe `Input<ExampleMinutes>` bez zmian.
+
+`@EnableCqrs` z beanem `jakarta.validation.Validator` sprawdza każdą przekazaną operację. Publiczne DTO przechodzi walidację przed assemblerem, a operacja wewnętrzna przed wykonaniem. Dla `Input<@NotNull ExampleMinutes>` pominięcie jest poprawne, a jawny `null` powoduje `ConstraintViolationException`. `ValidationErrors.from(exception)` zwraca błędy z polami `path`, `code` i `message`. Przy konstruowaniu VO tę samą strukturę daje `InvalidValueException.at("minutes")`, np. z kodem `minutes.positive`.
+
+Test używa schematu tworzonego przez Hibernate. Dla istniejącej bazy przenieś `NOT NULL` i `CHECK` do migracji oraz sprawdź wcześniejsze dane. SQL `trim` sprawdza zwykłe spacje, a Java `isBlank` rozpoznaje również inne białe znaki.
+
 ## Pełna encja albo wybrane kolumny
 
 ```java
@@ -30,12 +44,13 @@ var entities = dispatcher.perform(full, ResultStrategy.all());
 var rows = dispatcher.perform(partial, ResultStrategy.all());
 ```
 
-[ExampleEntityQuery](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQuery.java) przechowuje `id`, `active` i `columns`. Konstruktor kopiuje przekazane kolumny. Pole `columns` ma typ `Input<Collection<Getter<ExampleEntity, ?>>>`. Getter wskazuje właściwość encji i pozwala łączyć pola różnych typów w jednym zapytaniu.
+[ExampleEntityQuery](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQuery.java) przechowuje `id`, `active`, `minutes` i `columns`. Konstruktor kopiuje przekazane kolumny. Pole `columns` ma typ `Input<Collection<Getter<ExampleEntity, ?>>>`. Getter wskazuje właściwość encji i pozwala łączyć pola różnych typów w jednym zapytaniu.
 
 ```java
 var query = DatabaseQuery.builder(ExampleEntity.class)
       .optionally().columns(columns)
-      .property(ExampleEntity::getId).optionally().equalTo(id)
+      .property(ExampleEntity::getId).optionally().equalTo(id.map(ExampleEntityId::value))
+      .property(ExampleEntity::getMinutes).optionally().equalTo(minutes)
       .property(ExampleEntity::getActive).optionally().equalTo(active)
       .orderBy(ExampleEntity::getLabel, Order.Direction.ASC)
       .build();
@@ -55,17 +70,18 @@ Dla stałego wyboru użyj `.select(ExampleEntity::getLabel, ExampleEntity::getMi
 
 ```java
 var created = dispatcher.execute(ExampleEntityCreateCommandDTO.builder()
-      .withLabel("A").withMinutes(15).build());
+      .withLabel("A").withMinutes(new ExampleMinutes(15)).build());
 
 var updated = dispatcher.execute(ExampleEntityUpdateCommandDTO.builder()
       .withId(created.getId())
-      .withMinutes(Input.of(30))
+      .withMinutes(Input.of(new ExampleMinutes(30)))
       .withActive(Input.of(false))
       .withDescription(Input.of("Opis"))
       .build());
 
 var query = ExampleEntityQueryDTO.builder()
       .withActive(Input.of(false))
+      .withMinutes(Input.of(new ExampleMinutes(30)))
       .withColumns(Input.of(List.of(ExampleEntityColumn.LABEL, ExampleEntityColumn.MINUTES)))
       .build();
 
@@ -80,11 +96,11 @@ var rows = dispatcher.perform(query, ResultStrategy.all());
 | [ExampleEntityUpdateCommand](src/main/java/com/filipmikolajzeglen/example/ExampleEntityUpdateCommand.java) | [ExampleEntityUpdateCommandAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityUpdateCommandAssembler.java) | Pobiera pełną encję po ID i wywołuje `update`. JPA zapisuje zmianę przy zatwierdzeniu transakcji. |
 | [ExampleEntityQuery](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQuery.java) | [ExampleEntityQueryAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQueryAssembler.java) | Przekazuje wybrane kolumny i opcjonalne filtry do `DatabaseQuery`. |
 
-[ExampleEntity](src/main/java/com/filipmikolajzeglen/example/ExampleEntity.java) pilnuje niepustej etykiety i dodatniej liczby minut przy tworzeniu i zmianie. `@Version` chroni zapis przy równoczesnej modyfikacji. Spring rejestruje assemblery dzięki `@Component` i `@EnableCqrs`. Komendy implementują `execute`, a zapytanie `perform`.
+[ExampleEntity](src/main/java/com/filipmikolajzeglen/example/ExampleEntity.java) wymaga gotowych wartości domenowych przy tworzeniu i zachowuje pominięte pola przy zmianie. `@Version` chroni zapis przy równoczesnej modyfikacji. Spring rejestruje assemblery dzięki `@Component` i `@EnableCqrs`. Komendy implementują `execute`, a zapytanie `perform`.
 
 ## JSON komendy częściowej aktualizacji
 
-Spring Boot rejestruje moduł Jacksona dostarczony przez `@EnableCqrs`. Test odczytuje poniższe postacie DTO, przekazuje je do dispatchera i sprawdza wynik w PostgreSQL.
+Spring Boot rejestruje moduł Jacksona dostarczony przez `@EnableCqrs`. [ExampleConfiguration](src/main/java/com/filipmikolajzeglen/example/ExampleConfiguration.java) rejestruje dwa beany `ScalarCodec` dla ID i minut. Zapis `30` jest poprawny, a `30.0`, `30.5`, `"30"` i liczby spoza zakresu typu są odrzucane przed wysłaniem SQL. Test odczytuje poniższe postacie DTO, przekazuje je do dispatchera i sprawdza wynik w PostgreSQL.
 
 ```json
 {"id":1,"minutes":{"value":30}}
