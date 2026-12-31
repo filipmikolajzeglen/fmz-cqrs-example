@@ -3,6 +3,7 @@ package com.filipmikolajzeglen.example
 import com.fasterxml.jackson.databind.JsonMappingException
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.filipmikolajzeglen.assemblers.cqrs.CommandAdapter
+import com.filipmikolajzeglen.cqrs.core.CommandInQueryException
 import com.filipmikolajzeglen.cqrs.core.Dispatcher
 import com.filipmikolajzeglen.cqrs.core.Order
 import com.filipmikolajzeglen.cqrs.core.ResultStrategy
@@ -512,5 +513,27 @@ class ExampleEntitySpec extends Specification {
       def error = thrown(IllegalStateException)
       error.message == 'Mapping failed, transaction active = false'
       spring.getBean(JdbcTemplate).queryForObject('select count(*) from example_entity', Long) == 1L
+   }
+
+   def "strict startup checks the persistence unit and the dispatcher blocks a write during DTO mapping"() {
+      given:
+      assert spring.containsBean('fmzJpaTransactionCheck')
+      def saved = create()
+      Statements.sql.clear()
+      def query = ExampleEntityQueryDTO.builder().withId(Input.of(saved.id)).build()
+      def strategy = ResultStrategy.single().transformed({ row ->
+         dispatcher.execute(ExampleEntityUpdateCommandDTO.builder()
+               .withId(row.id).withDescription(Input.of('forbidden')).build())
+      } as java.util.function.Function)
+
+      when:
+      dispatcher.perform(query, strategy)
+
+      then:
+      def error = thrown(CommandInQueryException)
+      error.message.contains('ExampleEntityUpdateCommandDTO')
+      Statements.sql.size() == 1
+      Statements.sql.first().startsWith('select ')
+      dispatcher.perform(query, ResultStrategy.single()).description == null
    }
 }

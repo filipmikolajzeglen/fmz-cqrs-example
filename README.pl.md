@@ -149,9 +149,15 @@ Powyższa komenda zachowa poprzedni opis. Kolejna wyczyści sam opis.
 
 ## Gdzie kończy się transakcja?
 
-Dwa ostatnie testy w [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) wywołują ten sam [assembler zgłaszający wyjątek](src/test/java/com/filipmikolajzeglen/example/MappingFailureCommandAssembler.java) po nadaniu ID przez PostgreSQL. Przy publicznej komendzie obsługiwanej przez `CommandAssembler` transakcja nadal trwa. Wyjątek powoduje wycofanie zapisu. Dla samodzielnego `CommandAdapter` bez zewnętrznej transakcji zapis jest już zatwierdzony. Ponowienie całej komendy mogłoby go powielić.
+Dwa testy w [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) wywołują ten sam [assembler zgłaszający wyjątek](src/test/java/com/filipmikolajzeglen/example/MappingFailureCommandAssembler.java) po nadaniu ID przez PostgreSQL. Przy publicznej komendzie obsługiwanej przez `CommandAssembler` transakcja nadal trwa. Wyjątek powoduje wycofanie zapisu. Dla samodzielnego `CommandAdapter` bez zewnętrznej transakcji zapis jest już zatwierdzony. Ponowienie całej komendy mogłoby go powielić.
 
 Każde wywołanie pobierające stronę kursorową jest osobnym odczytem, o ile wywołujący nie zapewni szerszej transakcji. Kursor przechowuje pozycję. Nie utrwala migawki bazy.
+
+## Kontrola transakcji w przykładzie
+
+W [fmz-example.properties](src/main/resources/fmz-example.properties) ustawiliśmy `fmz.cqrs.jpa.require-transactions=true`. Przy starcie FMZ sprawdza, czy `EntityManager` dołącza do transakcji komendy. Kontrola nie zapisuje encji.
+
+W `ExampleEntitySpec` podczas mapowania wyniku `ExampleEntityQueryDTO` próbujemy uruchomić `ExampleEntityUpdateCommandDTO`. Wstrzyknięty dispatcher zgłasza `CommandInQueryException`. Do PostgreSQL trafia tylko zapytanie odczytujące dane, a opis pozostaje bez zmian. Ta zasada synchronicznych wywołań obowiązuje także wtedy, gdy zapytanie wywołała komenda. Komenda może wznowić zapis po powrocie z `perform`.
 
 ## Uruchomienie
 

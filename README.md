@@ -141,9 +141,15 @@ The second command clears just the description.
 
 ## Where does the transaction end?
 
-The last two tests in [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) use the same [failing assembler](src/test/java/com/filipmikolajzeglen/example/MappingFailureCommandAssembler.java) after PostgreSQL generates an ID. A public command dispatched through `CommandAssembler` still has an active transaction. The exception rolls the insert back. For a standalone `CommandAdapter` without an outer transaction the insert has already committed. Retrying the whole command could duplicate it.
+Two tests in [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) use the same [failing assembler](src/test/java/com/filipmikolajzeglen/example/MappingFailureCommandAssembler.java) after PostgreSQL generates an ID. A public command dispatched through `CommandAssembler` still has an active transaction. The exception rolls the insert back. For a standalone `CommandAdapter` without an outer transaction the insert has already committed. Retrying the whole command could duplicate it.
 
 Each call for a cursor page is a separate read unless the caller supplies a wider transaction. The cursor carries a position across calls. It does not preserve a database snapshot.
+
+## Transaction checks in this example
+
+[fmz-example.properties](src/main/resources/fmz-example.properties) enables `fmz.cqrs.jpa.require-transactions=true`. On startup, FMZ checks that the JPA entity manager joins the command transaction. The check does not write an entity.
+
+`ExampleEntitySpec` also tries to dispatch `ExampleEntityUpdateCommandDTO` while mapping an `ExampleEntityQueryDTO` result. The injected dispatcher raises `CommandInQueryException`. PostgreSQL receives just the select and the description stays unchanged. This synchronous rule also applies when a command called the query. Resume writes in the command after `perform` returns.
 
 ## Run locally
 
