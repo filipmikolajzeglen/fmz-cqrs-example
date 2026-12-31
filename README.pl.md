@@ -123,13 +123,13 @@ var rows = dispatcher.perform(query, ResultStrategy.all());
 
 [ExampleEntityQueryAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQueryAssembler.java) zmienia publiczne nazwy na gettery encji. [ExampleEntityDTOAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityDTOAssembler.java) używa `StandardMapper` i jest wspólny dla odczytu oraz obu komend. Pola `Boolean` i `ExampleMinutes` mogą mieć wartość `null`, dzięki czemu pominięcia nie pomylisz z jawnym `false` ani z liczbą minut. Model DTO ma stały zestaw pól. Przy odczycie sam wynik DTO nie rozróżnia pominiętej kolumny od SQL `NULL`.
 
-| Operacja autonomiczna | Assembler wejścia | Co się dzieje |
+| Operacja wewnętrzna | Assembler wejścia | Co się dzieje |
 |---|---|---|
 | [ExampleEntityCreateCommand](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommand.java) | [ExampleEntityCreateCommandAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandAssembler.java) | Tworzy encję i zapisuje ją przez `DatabaseCommand.create`. |
 | [ExampleEntityUpdateCommand](src/main/java/com/filipmikolajzeglen/example/ExampleEntityUpdateCommand.java) | [ExampleEntityUpdateCommandAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityUpdateCommandAssembler.java) | Pobiera pełną encję po ID i wywołuje `update`. JPA zapisuje zmianę przy zatwierdzeniu transakcji. |
 | [ExampleEntityQuery](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQuery.java) | [ExampleEntityQueryAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQueryAssembler.java) | Przekazuje wybrane kolumny i opcjonalne filtry do `DatabaseQuery`. |
 
-[ExampleEntity](src/main/java/com/filipmikolajzeglen/example/ExampleEntity.java) wymaga gotowych wartości domenowych przy tworzeniu i zachowuje pominięte pola przy zmianie. `@Version` chroni zapis przy równoczesnej modyfikacji. Spring rejestruje assemblery dzięki `@Component` i `@EnableCqrs`. Komendy implementują `execute`, a zapytanie `perform`.
+[ExampleEntity](src/main/java/com/filipmikolajzeglen/example/ExampleEntity.java) wymaga gotowych wartości domenowych przy tworzeniu i zachowuje pominięte pola przy zmianie. `@Version` chroni zapis przy równoczesnej modyfikacji. Spring rejestruje assemblery dzięki `@Component` i `@EnableCqrs`. Executor tworzenia i autonomiczna komenda aktualizacji implementują `execute`, a zapytanie `perform`.
 
 ## JSON komendy częściowej aktualizacji
 
@@ -160,6 +160,21 @@ Każde wywołanie pobierające stronę kursorową jest osobnym odczytem, o ile w
 1. `RecoverCommand` przechwytuje wyjątek zgłoszony przez assembler wyniku komendy wewnętrznej po wstawieniu rekordu. Zapis zastępczy także trafia do PostgreSQL. Wspólna transakcja ma status `rollback-only`, więc oba zapisy zostają wycofane. Wywołujący otrzymuje `CommandRollbackException` z błędem assemblera jako przyczyną.
 2. Walidacja odrzuca pustą etykietę przed wejściem do interceptora transakcyjnego komendy wewnętrznej. `RecoverCommand` może obsłużyć błąd walidacji i zatwierdzić zapis zastępczy.
 3. `StaleUpdateCommand` wczytuje rekord, a drugie połączenie zatwierdza konkurencyjną zmianę. Hibernate wykrywa nieaktualną wartość `@Version` podczas zatwierdzania transakcji. Wywołujący otrzymuje `OptimisticLockingFailureException` ze Springa. W bazie pozostaje zmiana z drugiego połączenia.
+
+## Publikacja zdarzenia po zatwierdzeniu zapisu
+
+[ExampleEntityCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java) otrzymuje od Springa `ApplicationEventPublisher`. Komenda tworzenia zawiera wyłącznie dane wejściowe podlegające walidacji. Publiczne wywołanie `dispatcher.execute(createDTO)` pozostaje bez zmian.
+
+```java
+var entity = context.execute(DatabaseCommand.create(command.newEntity()));
+var event = new ExampleEntityCreatedEvent(new ExampleEntityId(entity.getId()));
+context.afterCommit(() -> events.publishEvent(event));
+return entity;
+```
+
+[Zdarzenie](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreatedEvent.java) zawiera niezmienny identyfikator. Assembler nadal mapuje wynik w transakcji. Po błędzie mapowania lub zatwierdzenia zdarzenie nie zostanie wysłane. Po sukcesie lokalny odbiorca Springa może powiadomić zewnętrzną usługę. Odbiorca testowy sprawdza widoczność rekordu na drugim połączeniu z PostgreSQL. Przykład nie wymaga zewnętrznej usługi powiadomień.
+
+Wyjątek synchronicznego odbiorcy trafia do kodu zatwierdzającego transakcję jako `AfterCommitException`. Rekord jest już zapisany, a kolejne akcje zostają pominięte. W razie potrzeby ponów tylko nieudaną wysyłkę. Jeśli wiadomość musi przetrwać awarię procesu, zapisz ją w tabeli outbox w pierwotnej transakcji i wyślij osobno.
 
 ## Kontrola transakcji w przykładzie
 

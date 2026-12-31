@@ -115,13 +115,13 @@ var rows = dispatcher.perform(query, ResultStrategy.all());
 
 [ExampleEntityQueryAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQueryAssembler.java) translates public column names to entity getters. [ExampleEntityDTOAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityDTOAssembler.java) uses `StandardMapper` for the query and both commands. The DTO uses nullable `Boolean` and `ExampleMinutes`. Omitted fields and SQL NULL both appear as null.
 
-| Autonomous operation | Input assembler | Behaviour |
+| Internal operation | Input assembler | Behaviour |
 | --- | --- | --- |
 | [ExampleEntityCreateCommand](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommand.java) | [ExampleEntityCreateCommandAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandAssembler.java) | Persists the new entity with `DatabaseCommand.create`. |
 | [ExampleEntityUpdateCommand](src/main/java/com/filipmikolajzeglen/example/ExampleEntityUpdateCommand.java) | [ExampleEntityUpdateCommandAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityUpdateCommandAssembler.java) | Loads the full entity by ID and calls `update`. JPA writes changes at transaction commit. |
 | [ExampleEntityQuery](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQuery.java) | [ExampleEntityQueryAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQueryAssembler.java) | Passes selected columns and optional filters to `DatabaseQuery`. |
 
-[ExampleEntity](src/main/java/com/filipmikolajzeglen/example/ExampleEntity.java) requires domain values on creation and preserves omitted fields on update. `@Version` protects concurrent writes. Spring registers assemblers using `@Component` and `@EnableCqrs`. Commands implement `execute` and the query implements `perform`.
+[ExampleEntity](src/main/java/com/filipmikolajzeglen/example/ExampleEntity.java) requires domain values on creation and preserves omitted fields on update. `@Version` protects concurrent writes. Spring registers assemblers using `@Component` and `@EnableCqrs`. The create executor and autonomous update command implement `execute`. The query implements `perform`.
 
 ## Partial update JSON
 
@@ -152,6 +152,21 @@ Each call for a cursor page is a separate read unless the caller supplies a wide
 1. `RecoverCommand` catches an exception thrown by the inner command’s result assembler after an insert. Its fallback insert also reaches PostgreSQL. The shared transaction is `rollback-only`, so both inserts roll back. The caller receives `CommandRollbackException` with the assembler failure as its cause.
 2. A blank label fails validation before the inner command enters its transaction interceptor. `RecoverCommand` can catch the validation error and commit the fallback.
 3. `StaleUpdateCommand` loads a row and a second connection commits a competing change. Hibernate detects the stale `@Version` during commit. The caller receives Spring’s `OptimisticLockingFailureException` and the competing change stays in the database.
+
+## Publish an event after the insert commits
+
+[ExampleEntityCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java) receives Spring’s `ApplicationEventPublisher`. The create command carries only validated input. The public `dispatcher.execute(createDTO)` call stays the same.
+
+```java
+var entity = context.execute(DatabaseCommand.create(command.newEntity()));
+var event = new ExampleEntityCreatedEvent(new ExampleEntityId(entity.getId()));
+context.afterCommit(() -> events.publishEvent(event));
+return entity;
+```
+
+The [event](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreatedEvent.java) contains an immutable ID. The assembler still maps the result inside the transaction. If mapping or commit fails, no event is sent. On success a local Spring listener can notify an external service. The test listener uses a separate PostgreSQL connection to verify that the row is already visible. No network service is required.
+
+A synchronous listener exception reaches the commit caller as `AfterCommitException`. The insert has committed and later actions are skipped. Retry only the failed notification when appropriate. For durable delivery, store an outbox message in the original transaction and send it separately.
 
 ## Transaction checks in this example
 

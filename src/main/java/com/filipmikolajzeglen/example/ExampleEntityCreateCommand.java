@@ -1,15 +1,13 @@
 package com.filipmikolajzeglen.example;
 
-import com.filipmikolajzeglen.cqrs.core.AutonomousCommand;
-import com.filipmikolajzeglen.cqrs.core.AutonomousCommandContext;
-import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseCommand;
+import com.filipmikolajzeglen.cqrs.core.Command;
 import com.filipmikolajzeglen.values.Choice;
 import jakarta.validation.constraints.NotNull;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 
 @RequiredArgsConstructor
-final class ExampleEntityCreateCommand extends AutonomousCommand<ExampleEntity>
+final class ExampleEntityCreateCommand extends Command<ExampleEntity>
 {
    @NonNull
    private final ExampleLabel label;
@@ -18,10 +16,8 @@ final class ExampleEntityCreateCommand extends AutonomousCommand<ExampleEntity>
    @NonNull
    private final Choice<@NotNull Boolean> active;
 
-   @Override
-   protected ExampleEntity execute(AutonomousCommandContext context)
+   ExampleEntity newEntity()
    {
-      var entity = new ExampleEntity(label, minutes, active.orDefaultNotNull(true));
-      return context.execute(DatabaseCommand.create(entity));
+      return new ExampleEntity(label, minutes, active.orDefaultNotNull(true));
    }
 }

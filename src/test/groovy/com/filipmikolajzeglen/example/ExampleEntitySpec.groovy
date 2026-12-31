@@ -3,6 +3,7 @@ package com.filipmikolajzeglen.example
 import com.fasterxml.jackson.databind.JsonMappingException
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.filipmikolajzeglen.assemblers.cqrs.CommandAdapter
+import com.filipmikolajzeglen.cqrs.core.AfterCommitException
 import com.filipmikolajzeglen.cqrs.core.AutonomousCommand
 import com.filipmikolajzeglen.cqrs.core.AutonomousCommandContext
 import com.filipmikolajzeglen.cqrs.core.Command
@@ -21,6 +22,7 @@ import jakarta.validation.ConstraintViolationException
 import org.hibernate.resource.jdbc.spi.StatementInspector
 import org.springframework.boot.test.util.TestPropertyValues
 import org.springframework.context.annotation.AnnotationConfigApplicationContext
+import org.springframework.context.event.EventListener
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.jdbc.core.JdbcTemplate
@@ -37,6 +39,18 @@ class ExampleEntitySpec extends Specification {
    @Shared ObjectMapper mapper
    @Shared Dispatcher dispatcher
    @Shared ExampleEntityUsage client
+   @Shared Notifications notifications
+
+   static class Notifications {
+      List<ExampleEntityCreatedEvent> delivered = []
+      Closure onDelivery
+
+      @EventListener
+      void created(ExampleEntityCreatedEvent event) {
+         delivered << event
+         onDelivery?.call(event)
+      }
+   }
 
    static class Statements implements StatementInspector {
       static final List<String> sql = []
@@ -62,14 +76,17 @@ class ExampleEntitySpec extends Specification {
             'spring.jpa.hibernate.ddl-auto=create-drop',
             'spring.jpa.properties.hibernate.session_factory.statement_inspector=' + Statements.name
       ).applyTo(spring)
-      spring.register(ExampleConfiguration, MappingFailureCommandAssembler)
+      spring.register(ExampleConfiguration, MappingFailureCommandAssembler, Notifications)
       spring.refresh()
+      notifications = spring.getBean(Notifications)
       mapper = spring.getBean(ObjectMapper)
       dispatcher = spring.getBean(Dispatcher)
       client = new ExampleEntityUsage(dispatcher)
    }
 
    def setup() {
+      notifications.delivered.clear()
+      notifications.onDelivery = null
       spring.getBean(JdbcTemplate).execute('truncate example_entity')
       Statements.sql.clear()
    }
@@ -503,6 +520,7 @@ class ExampleEntitySpec extends Specification {
       then:
       def error = thrown(IllegalStateException)
       error.message == 'Mapping failed, transaction active = true'
+      notifications.delivered.empty
       Statements.sql.any { it.startsWith('insert into example_entity') }
       spring.getBean(JdbcTemplate).queryForObject('select count(*) from example_entity', Long) == 0L
    }
@@ -518,6 +536,7 @@ class ExampleEntitySpec extends Specification {
       then:
       def error = thrown(IllegalStateException)
       error.message == 'Mapping failed, transaction active = false'
+      notifications.delivered.size() == 1
       spring.getBean(JdbcTemplate).queryForObject('select count(*) from example_entity', Long) == 1L
    }
 
@@ -554,6 +573,7 @@ class ExampleEntitySpec extends Specification {
       def failure = thrown(CommandRollbackException)
       failure.cause.is(outer.caught)
       failure.cause.message == 'Mapping failed, transaction active = true'
+      notifications.delivered.empty
       Statements.sql.count { it.startsWith('insert into example_entity') } == 2
       spring.getBean(JdbcTemplate).queryForObject('select count(*) from example_entity', Long) == 0L
    }
@@ -569,6 +589,7 @@ class ExampleEntitySpec extends Specification {
       then:
       outer.caught instanceof ConstraintViolationException
       result.label == 'Fallback'
+      notifications.delivered*.id == [result.id]
       spring.getBean(JdbcTemplate).queryForObject('select label from example_entity', String) == 'Fallback'
    }
 
@@ -616,5 +637,36 @@ class ExampleEntitySpec extends Specification {
          reachedEnd = true
          return null
       }
+   }
+
+   def 'a notification listener on a separate connection already sees the committed row'() {
+      given:
+      def observer = new JdbcTemplate(new DriverManagerDataSource(postgres.jdbcUrl, postgres.username, postgres.password))
+      def labels = []
+      notifications.onDelivery = { event ->
+         labels << observer.queryForObject('select label from example_entity where id = ?', String, event.id().value())
+      }
+
+      when:
+      def saved = create('Visible')
+
+      then:
+      notifications.delivered == [new ExampleEntityCreatedEvent(saved.id)]
+      labels == ['Visible']
+   }
+
+   def 'a notification failure is distinct from a failed create and must not trigger another insert'() {
+      given:
+      def unavailable = new IllegalStateException('delivery unavailable')
+      notifications.onDelivery = { throw unavailable }
+
+      when:
+      create('Committed')
+
+      then:
+      def error = thrown(AfterCommitException)
+      error.cause.is(unavailable)
+      notifications.delivered.size() == 1
+      spring.getBean(JdbcTemplate).queryForObject('select label from example_entity', String) == 'Committed'
    }
 }
