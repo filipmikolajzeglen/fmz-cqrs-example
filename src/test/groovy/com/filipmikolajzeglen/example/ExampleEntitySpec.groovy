@@ -10,6 +10,8 @@ import com.filipmikolajzeglen.cqrs.core.Command
 import com.filipmikolajzeglen.cqrs.core.CommandInQueryException
 import com.filipmikolajzeglen.cqrs.core.CommandRollbackException
 import com.filipmikolajzeglen.cqrs.core.Dispatcher
+import com.filipmikolajzeglen.cqrs.core.ExecutionContext
+import com.filipmikolajzeglen.cqrs.core.ExecutionContextProvider
 import com.filipmikolajzeglen.cqrs.core.Order
 import com.filipmikolajzeglen.cqrs.core.ResultStrategy
 import com.filipmikolajzeglen.cqrs.persistence.event.EventReceiveCommand
@@ -51,6 +53,13 @@ class ExampleEntitySpec extends Specification {
 
    static class Notifications {
       List<OutboxMessage> delivered = []
+      List<ExampleEntityCreationReceipt> receipts = []
+
+      @EventListener
+      void confirmed(ExampleEntityCreationReceipt receipt) {
+         receipts << receipt
+      }
+
       Closure onDelivery
 
       @EventListener
@@ -95,6 +104,7 @@ class ExampleEntitySpec extends Specification {
    }
 
    def setup() {
+      notifications.receipts.clear()
       notifications.delivered.clear()
       notifications.onDelivery = null
       spring.getBean(JdbcTemplate).execute('truncate example_entity, fmz_outbox, fmz_inbox, example_creation_log')
@@ -768,5 +778,45 @@ class ExampleEntitySpec extends Specification {
          assert context.execute(receive) == InboxResult.PROCESSED
          throw new IllegalStateException('abort')
       }
+   }
+
+   def 'correlation reaches the create executor through the DTO assembler and the local receipt after commit'() {
+      given:
+      def requestId = UUID.randomUUID()
+      def provider = spring.getBean(ExecutionContextProvider)
+
+      when:
+      def saved = client.createWithCorrelation(requestId)
+
+      then:
+      notifications.receipts == [new ExampleEntityCreationReceipt(saved.id, requestId)]
+      provider.current().find(ExampleEntityContext.CORRELATION_ID).empty
+      notifications.delivered.empty
+      messageCount() == 1
+      worker.dispatchPending() == 1
+      notifications.delivered*.payload == [saved.id.value().toString()]
+      notifications.delivered.first().id() != requestId
+
+      when:
+      create('No metadata')
+
+      then:
+      notifications.receipts.size() == 1
+      messageCount() == 2
+   }
+
+   def 'a failed DTO result mapping rolls back the scoped command and drops its local confirmation'() {
+      given:
+      def execution = ExecutionContext.empty().with(ExampleEntityContext.CORRELATION_ID, UUID.randomUUID())
+
+      when:
+      dispatcher.withContext(execution).execute(new MappingFailureCommandAssembler.MappingFailureCommandDTO())
+
+      then:
+      def failure = thrown(IllegalStateException)
+      failure.message == 'Mapping failed, transaction active = true'
+      notifications.receipts.empty
+      messageCount() == 0
+      spring.getBean(ExecutionContextProvider).current().find(ExampleEntityContext.CORRELATION_ID).empty
    }
 }

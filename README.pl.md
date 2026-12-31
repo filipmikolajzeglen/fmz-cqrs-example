@@ -161,6 +161,21 @@ Każde wywołanie pobierające stronę kursorową jest osobnym odczytem, o ile w
 2. Walidacja odrzuca pustą etykietę przed wejściem do interceptora transakcyjnego komendy wewnętrznej. `RecoverCommand` może obsłużyć błąd walidacji i zatwierdzić zapis zastępczy.
 3. `StaleUpdateCommand` wczytuje rekord, a drugie połączenie zatwierdza konkurencyjną zmianę. Hibernate wykrywa nieaktualną wartość `@Version` podczas zatwierdzania transakcji. Wywołujący otrzymuje `OptimisticLockingFailureException` ze Springa. W bazie pozostaje zmiana z drugiego połączenia.
 
+## Lokalny kontekst wykonania
+
+[ExampleEntityUsage.createWithCorrelation](src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java) przypisuje przekazany przez wywołującego `UUID requestId` do jednego wywołania dispatchera. Oba assemblery DTO i zagnieżdżone operacje mogą go odczytać bez dodawania pola do komendy lub encji.
+
+```java
+var execution = ExecutionContext.empty().with(ExampleEntityContext.CORRELATION_ID, requestId);
+var command = ExampleEntityCreateCommandDTO.builder()
+      .withLabel("A").withMinutes(new ExampleMinutes(15)).build();
+return dispatcher.withContext(execution).execute(command);
+```
+
+[ExampleEntityContext](src/main/java/com/filipmikolajzeglen/example/ExampleEntityContext.java) deklaruje `CORRELATION_ID` przez `ContextKey.forAfterCommit`. Gdy klucz jest obecny, [ExampleEntityCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java) odczytuje go w `afterCommit` przez `ExecutionContextProvider.current()` i publikuje lokalne zdarzenie Springa [ExampleEntityCreationReceipt](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreationReceipt.java). Wycofanie transakcji, również po błędzie assemblera wyniku, anuluje tę operację i zapis do Outboxa.
+
+Lokalne potwierdzenie nie ma ponowień. Trwałe zdarzenie `ExampleEntityCreatedEvent` zachowuje format v1 i własny identyfikator wiadomości. FMZ nie przekazuje automatycznie metadanych wykonania do Outboxa, Kafki ani Inboxa.
+
 ## Transactional Outbox
 
 [ExampleEntityCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java) zapisuje encję i zleca publikację typowanego zdarzenia w jednej transakcji. Wywołanie `dispatcher.execute(createDTO)` pozostaje takie samo. Błąd assemblera wycofuje oba zapisy.

@@ -1,9 +1,11 @@
 package com.filipmikolajzeglen.example;
 
 import java.util.List;
+import java.util.UUID;
 
 import com.filipmikolajzeglen.cqrs.core.CursorResult;
 import com.filipmikolajzeglen.cqrs.core.Dispatcher;
+import com.filipmikolajzeglen.cqrs.core.ExecutionContext;
 import com.filipmikolajzeglen.cqrs.core.ResultStrategy;
 import com.filipmikolajzeglen.values.Input;
 
@@ -42,6 +44,14 @@ record ExampleEntityUsage(Dispatcher dispatcher)
       var strategy = token == null ? ResultStrategy.<ExampleEntityDTO>cursor(limit)
             : ResultStrategy.<ExampleEntityDTO>cursor(limit, token);
       return dispatcher.perform(query, strategy.orderedByDesc("minutes"));
+   }
+
+   ExampleEntityDTO createWithCorrelation(UUID requestId)
+   {
+      var execution = ExecutionContext.empty().with(ExampleEntityContext.CORRELATION_ID, requestId);
+      var command = ExampleEntityCreateCommandDTO.builder()
+            .withLabel("A").withMinutes(new ExampleMinutes(15)).build();
+      return dispatcher.withContext(execution).execute(command);
    }
 
    ExampleEntityDTO createAndUpdate()

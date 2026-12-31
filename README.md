@@ -153,6 +153,21 @@ Each call for a cursor page is a separate read unless the caller supplies a wide
 2. A blank label fails validation before the inner command enters its transaction interceptor. `RecoverCommand` can catch the validation error and commit the fallback.
 3. `StaleUpdateCommand` loads a row and a second connection commits a competing change. Hibernate detects the stale `@Version` during commit. The caller receives Spring’s `OptimisticLockingFailureException` and the competing change stays in the database.
 
+## Local execution context
+
+[ExampleEntityUsage.createWithCorrelation](src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java) attaches the caller's `UUID requestId` to one dispatch. Both DTO assemblers and nested operations can read it without adding it to the command or the entity.
+
+```java
+var execution = ExecutionContext.empty().with(ExampleEntityContext.CORRELATION_ID, requestId);
+var command = ExampleEntityCreateCommandDTO.builder()
+      .withLabel("A").withMinutes(new ExampleMinutes(15)).build();
+return dispatcher.withContext(execution).execute(command);
+```
+
+[ExampleEntityContext](src/main/java/com/filipmikolajzeglen/example/ExampleEntityContext.java) declares `CORRELATION_ID` with `ContextKey.forAfterCommit`. When the key is present, [ExampleEntityCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java) reads it from `ExecutionContextProvider.current()` in the callback and publishes a local Spring [ExampleEntityCreationReceipt](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreationReceipt.java). Rollback, including a failure in the result assembler, discards the callback and the Outbox write.
+
+The local receipt has no delivery retries. The durable `ExampleEntityCreatedEvent` keeps its v1 payload and independent message ID. FMZ does not automatically forward execution metadata to the Outbox, Kafka or Inbox.
+
 ## Transactional outbox
 
 [ExampleEntityCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java) saves the row and enqueues a typed event in one transaction. The caller still uses `dispatcher.execute(createDTO)`. An assembler failure rolls back both writes.
