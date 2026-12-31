@@ -1,6 +1,7 @@
 package com.filipmikolajzeglen.example
 
 import com.filipmikolajzeglen.cqrs.core.Dispatcher
+import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxMessage
 import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxWorker
 import org.springframework.boot.test.util.TestPropertyValues
 import org.springframework.context.ApplicationListener
@@ -16,7 +17,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 class OutboxDeliverySpec extends Specification {
    def postgres = new PostgreSQLContainer('postgres:16-alpine')
-   def events = new CopyOnWriteArrayList<ExampleEntityCreatedEvent>()
+   def events = new CopyOnWriteArrayList<OutboxMessage>()
    def conditions = new PollingConditions(timeout: 15, delay: 0.05)
    AnnotationConfigApplicationContext app
 
@@ -31,9 +32,9 @@ class OutboxDeliverySpec extends Specification {
             'fmz.cqrs.outbox.initial-retry-ms=' + retryMs
       ).applyTo(app)
       app.addApplicationListener({ event ->
-         if (event instanceof PayloadApplicationEvent && event.payload instanceof ExampleEntityCreatedEvent) {
+         if (event instanceof PayloadApplicationEvent && event.payload instanceof OutboxMessage) {
             events << event.payload
-            if (events.size() <= 2) throw new IllegalStateException('sender offline')
+            if (events.size() <= 2) throw new IllegalStateException('acknowledgement lost')
          }
       } as ApplicationListener)
       app.register(ExampleConfiguration)
@@ -46,7 +47,7 @@ class OutboxDeliverySpec extends Specification {
       postgres.stop()
    }
 
-   def 'restart preserves the pending message and automatically retries with one stable ID'() {
+   def 'two lost acknowledgements and a restart lead to three deliveries and one committed effect'() {
       given:
       postgres.start()
       def db = new JdbcTemplate(new DriverManagerDataSource(postgres.jdbcUrl, postgres.username, postgres.password))
@@ -63,6 +64,9 @@ class OutboxDeliverySpec extends Specification {
                and last_error_type is not null and available_at > current_timestamp''', Long) == 1
       }
 
+      db.queryForObject('select entity_id from example_creation_log', Long) == result.id.value()
+      db.queryForObject('select count(*) from fmz_inbox', Long) == 1
+
       when:
       app.close()
       def id = db.queryForObject('select id from fmz_outbox', String)
@@ -73,8 +77,10 @@ class OutboxDeliverySpec extends Specification {
          assert db.queryForObject('''select attempts from fmz_outbox
                where sent_at is not null and last_error_type is null and lease_token is null''', Integer) == 3
       }
+      db.queryForObject('select message_id from fmz_inbox', String) == id
+      db.queryForObject('select entity_id from example_creation_log', Long) == result.id.value()
       events.size() == 3
-      events.every { it.messageId().toString() == id && it.id() == result.id }
+      events.every { it.id().toString() == id && it.payload() == result.id.value().toString() }
       db.queryForObject('select count(*) from example_entity', Long) == 1
       db.queryForObject('select count(*) from fmz_outbox', Long) == 1
    }

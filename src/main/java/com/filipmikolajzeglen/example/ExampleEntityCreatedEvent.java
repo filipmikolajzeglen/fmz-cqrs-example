@@ -1,9 +1,19 @@
 package com.filipmikolajzeglen.example;
 
-import java.util.UUID;
+import java.util.Objects;
 
-/** A receiver can use messageId to deduplicate attempts, even after a restart. */
-public record ExampleEntityCreatedEvent(UUID messageId, ExampleEntityId id)
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonValue;
+import com.filipmikolajzeglen.cqrs.core.event.Event;
+import com.filipmikolajzeglen.cqrs.core.event.EventTopic;
+
+/** Version 1 already carries the entity ID as a single JSON number. */
+@EventTopic("example-entity.created.v1")
+public record ExampleEntityCreatedEvent(@JsonValue ExampleEntityId id) implements Event
 {
-   static final String TOPIC = "example-entity.created.v1";
+   @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
+   public ExampleEntityCreatedEvent
+   {
+      Objects.requireNonNull(id, "id");
+   }
 }

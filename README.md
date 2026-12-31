@@ -2,7 +2,7 @@
 
 **English** · [Polski](README.pl.md)
 
-One entity, two commands and one query. [ExampleEntityUsage.java](src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java) contains the Java calls. [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) runs them against PostgreSQL and checks the SQL.
+One entity, two public commands, one query and a local event subscriber. [ExampleEntityUsage.java](src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java) contains the Java calls. [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) runs them against PostgreSQL and checks the SQL.
 
 ## Arguments
 
@@ -155,20 +155,38 @@ Each call for a cursor page is a separate read unless the caller supplies a wide
 
 ## Transactional outbox
 
-[ExampleEntityCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java) writes the entity and its notification in one transaction. The public `dispatcher.execute(createDTO)` call stays the same. A successful return means both rows committed when the command owns the transaction. Delivery happens separately.
+[ExampleEntityCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java) saves the row and enqueues a typed event in one transaction. The caller still uses `dispatcher.execute(createDTO)`. An assembler failure rolls back both writes.
 
 ```java
 var entity = context.execute(DatabaseCommand.create(command.newEntity()));
-context.execute(EnqueueMessageCommand.of(ExampleEntityCreatedEvent.TOPIC, entity.getId().toString()));
+context.execute(EventPublishCommand.of(new ExampleEntityCreatedEvent(new ExampleEntityId(entity.getId()))));
 return entity;
 ```
 
-The message uses topic `example-entity.created.v1` and the decimal entity ID as its payload. The [sender](src/main/java/com/filipmikolajzeglen/example/ExampleEntityOutboxSender.java) publishes an [event](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreatedEvent.java) with the stable message UUID and entity ID. This example uses synchronous Spring listeners. In production, pass the UUID as an idempotency key and wait for an acknowledgement from the external system. Throw on failure so the worker can retry.
+[ExampleEntityCreatedEvent](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreatedEvent.java) keeps the original `example-entity.created.v1` topic and numeric JSON payload. The stable UUID travels in the envelope. Pending v1 messages can still be consumed. The [sender](src/main/java/com/filipmikolajzeglen/example/ExampleEntityOutboxSender.java) uses synchronous Spring events as a local transport.
 
-[fmz-example.properties](src/main/resources/fmz-example.properties) loads `classpath:fmz/outbox.sql` and enables automatic delivery. In a deployed service install the schema through migrations. The default worker polls every second, retries indefinitely with delays capped at five minutes and retains sent rows. A process crash can cause redelivery. Deduplicate by `messageId`. See [settings and recovery](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence#transactional-outbox).
+## Transactional Inbox
 
-- [OutboxDeliverySpec](src/test/groovy/com/filipmikolajzeglen/example/OutboxDeliverySpec.groovy) restarts Spring against the same PostgreSQL database after the first failed attempt. The third attempt succeeds automatically with the original ID and one business insert.
-- [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) disables scheduling and dispatches manually to check rollback, visibility from a second connection and delivery failure. A failed result assembler leaves no outbox row. A failed `afterCommit` callback cannot undo a previously committed message.
+[ExampleConfiguration](src/main/java/com/filipmikolajzeglen/example/ExampleConfiguration.java) registers a subscription. [ExampleEntityEventSubscriber](src/main/java/com/filipmikolajzeglen/example/ExampleEntityEventSubscriber.java) delegates every delivery to the dispatcher.
+
+```java
+@Bean
+EventSubscription<ExampleEntityCreatedEvent> exampleEntityCreatedSubscription() {
+   return EventSubscription.of(ExampleEntityEventSubscriber.SUBSCRIBER, ExampleEntityCreatedEvent.class,
+         event -> new ExampleEntityLogCreationCommand(event.id()));
+}
+```
+
+```java
+dispatcher.execute(EventReceiveCommand.of(SUBSCRIBER, message));
+```
+
+`example-creation-log` identifies the logical subscriber. Inside a new receiver transaction the Inbox inserts `(subscriber_id, message_id)` and the [command executor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityLogCreationCommandExecutor.java) inserts an audit row in [example_creation_log](src/main/resources/example-creation-log.sql). There is deliberately no unique constraint on the audit table. The Inbox prevents the repeated insert. A rollback removes both writes.
+
+[fmz-example.properties](src/main/resources/fmz-example.properties) enables the worker and initializes both FMZ tables and the audit log. Use migrations in a deployed service. Acknowledge the delivery after the receiver commits. For Kafka replace the local transport with [KafkaOutboxSender and KafkaInbox](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence#kafka). Keep the contract, subscription and command.
+
+- [OutboxDeliverySpec](src/test/groovy/com/filipmikolajzeglen/example/OutboxDeliverySpec.groovy) loses two acknowledgements and restarts the application. Three deliveries leave one entity, one receipt and one audit row.
+- [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) checks invalid input, successful retry, rollback of the outer transaction, visibility from another connection and delivery failure.
 
 ## Transaction checks in this example
 

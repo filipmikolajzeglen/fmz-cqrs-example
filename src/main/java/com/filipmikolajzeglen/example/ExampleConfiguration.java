@@ -1,5 +1,6 @@
 package com.filipmikolajzeglen.example;
 
+import com.filipmikolajzeglen.cqrs.core.event.EventSubscription;
 import com.filipmikolajzeglen.cqrs.spring.EnableCqrs;
 import com.filipmikolajzeglen.values.ScalarCodec;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -15,6 +16,13 @@ import org.springframework.context.annotation.PropertySource;
 @EnableCqrs
 public class ExampleConfiguration
 {
+   @Bean
+   EventSubscription<ExampleEntityCreatedEvent> exampleEntityCreatedSubscription()
+   {
+      return EventSubscription.of(ExampleEntityEventSubscriber.SUBSCRIBER, ExampleEntityCreatedEvent.class,
+            event -> new ExampleEntityLogCreationCommand(event.id()));
+   }
+
    @Bean
    ScalarCodec<ExampleEntityId, Long> exampleIdCodec()
    {

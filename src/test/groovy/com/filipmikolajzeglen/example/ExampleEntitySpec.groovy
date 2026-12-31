@@ -12,6 +12,10 @@ import com.filipmikolajzeglen.cqrs.core.CommandRollbackException
 import com.filipmikolajzeglen.cqrs.core.Dispatcher
 import com.filipmikolajzeglen.cqrs.core.Order
 import com.filipmikolajzeglen.cqrs.core.ResultStrategy
+import com.filipmikolajzeglen.cqrs.persistence.event.EventReceiveCommand
+import com.filipmikolajzeglen.cqrs.persistence.inbox.InboxResult
+import com.filipmikolajzeglen.cqrs.persistence.inbox.ProcessInboxMessageCommand
+import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxMessage
 import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxSender
 import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxSettings
 import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxWorker
@@ -46,11 +50,11 @@ class ExampleEntitySpec extends Specification {
    @Shared OutboxWorker worker
 
    static class Notifications {
-      List<ExampleEntityCreatedEvent> delivered = []
+      List<OutboxMessage> delivered = []
       Closure onDelivery
 
       @EventListener
-      void created(ExampleEntityCreatedEvent event) {
+      void created(OutboxMessage event) {
          delivered << event
          onDelivery?.call(event)
       }
@@ -93,7 +97,7 @@ class ExampleEntitySpec extends Specification {
    def setup() {
       notifications.delivered.clear()
       notifications.onDelivery = null
-      spring.getBean(JdbcTemplate).execute('truncate example_entity, fmz_outbox')
+      spring.getBean(JdbcTemplate).execute('truncate example_entity, fmz_outbox, fmz_inbox, example_creation_log')
       Statements.sql.clear()
    }
 
@@ -605,7 +609,7 @@ class ExampleEntitySpec extends Specification {
       outer.caught instanceof ConstraintViolationException
       result.label == 'Fallback'
       worker.dispatchPending() == 1
-      notifications.delivered*.id == [result.id]
+      notifications.delivered*.payload == [result.id.value().toString()]
       spring.getBean(JdbcTemplate).queryForObject('select label from example_entity', String) == 'Fallback'
    }
 
@@ -660,7 +664,7 @@ class ExampleEntitySpec extends Specification {
       def observer = new JdbcTemplate(new DriverManagerDataSource(postgres.jdbcUrl, postgres.username, postgres.password))
       def labels = []
       notifications.onDelivery = { event ->
-         labels << observer.queryForObject('select label from example_entity where id = ?', String, event.id().value())
+         labels << observer.queryForObject('select label from example_entity where id = ?', String, Long.parseLong(event.payload()))
       }
 
       when:
@@ -670,8 +674,8 @@ class ExampleEntitySpec extends Specification {
       notifications.delivered.empty
       messageCount() == 1
       worker.dispatchPending() == 1
-      notifications.delivered*.id == [saved.id]
-      notifications.delivered.first().messageId().toString() == spring.getBean(JdbcTemplate).queryForObject('select id from fmz_outbox', String)
+      notifications.delivered*.payload == [saved.id.value().toString()]
+      notifications.delivered.first().id().toString() == spring.getBean(JdbcTemplate).queryForObject('select id from fmz_outbox', String)
       worker.dispatchPending() == 0
       labels == ['Visible']
    }
@@ -715,6 +719,54 @@ class ExampleEntitySpec extends Specification {
                .withLabel('Committed').withMinutes(new ExampleMinutes(5)).build())
          context.afterCommit { throw failure }
          return null
+      }
+   }
+
+   def 'corrupt input leaves no receipt and a v1 retry decodes only on its first successful delivery'() {
+      given:
+      def db = spring.getBean(JdbcTemplate)
+      def id = UUID.randomUUID()
+      def receive = { payload -> EventReceiveCommand.of(ExampleEntityEventSubscriber.SUBSCRIBER,
+            new OutboxMessage(id, 'example-entity.created.v1', payload)) }
+
+      when:
+      dispatcher.execute(receive('broken'))
+
+      then:
+      thrown(UncheckedIOException)
+      db.queryForObject('select count(*) from fmz_inbox', Long) == 0
+      db.queryForObject('select count(*) from example_creation_log', Long) == 0
+
+      expect:
+      dispatcher.execute(receive('42')) == InboxResult.PROCESSED
+      dispatcher.execute(receive('broken')) == InboxResult.DUPLICATE
+      db.queryForObject('select entity_id from example_creation_log', Long) == 42
+   }
+
+   def 'rollback of the outer transaction releases the receipt and reverts the local SQL effect'() {
+      given:
+      def db = spring.getBean(JdbcTemplate)
+      def receive = ProcessInboxMessageCommand.of('audit', UUID.randomUUID(),
+            new ExampleEntityLogCreationCommand(new ExampleEntityId(9L)))
+
+      when:
+      dispatcher.execute(new AbortReceiptCommand(receive: receive))
+
+      then:
+      thrown(IllegalStateException)
+      db.queryForObject('select count(*) from fmz_inbox', Long) == 0
+      db.queryForObject('select count(*) from example_creation_log', Long) == 0
+      dispatcher.execute(receive) == InboxResult.PROCESSED
+      dispatcher.execute(receive) == InboxResult.DUPLICATE
+      db.queryForObject('select entity_id from example_creation_log', Long) == 9
+   }
+
+   static class AbortReceiptCommand extends AutonomousCommand<Void> {
+      ProcessInboxMessageCommand receive
+
+      protected Void execute(AutonomousCommandContext context) {
+         assert context.execute(receive) == InboxResult.PROCESSED
+         throw new IllegalStateException('abort')
       }
    }
 }

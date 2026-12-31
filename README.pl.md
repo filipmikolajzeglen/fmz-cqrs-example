@@ -2,7 +2,7 @@
 
 [English](README.md) · **Polski**
 
-Jedna encja, dwie komendy i jedno zapytanie. Kod wywołań jest w [ExampleEntityUsage.java](src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java). [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) uruchamia te przykłady na PostgreSQL i sprawdza SQL.
+Jedna encja, dwie publiczne komendy, jedno zapytanie i lokalny odbiorca zdarzeń. Kod wywołań jest w [ExampleEntityUsage.java](src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java). [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) uruchamia te przykłady na PostgreSQL i sprawdza SQL.
 
 ## Konwencja argumentów
 
@@ -163,20 +163,38 @@ Każde wywołanie pobierające stronę kursorową jest osobnym odczytem, o ile w
 
 ## Transactional Outbox
 
-[ExampleEntityCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java) zapisuje encję i jej powiadomienie w jednej transakcji. Wywołanie `dispatcher.execute(createDTO)` pozostaje bez zmian. Gdy komenda otwiera transakcję, pomyślny powrót oznacza zatwierdzenie obu rekordów. Wysyłka odbywa się osobno.
+[ExampleEntityCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java) zapisuje encję i zleca publikację typowanego zdarzenia w jednej transakcji. Wywołanie `dispatcher.execute(createDTO)` pozostaje takie samo. Błąd assemblera wycofuje oba zapisy.
 
 ```java
 var entity = context.execute(DatabaseCommand.create(command.newEntity()));
-context.execute(EnqueueMessageCommand.of(ExampleEntityCreatedEvent.TOPIC, entity.getId().toString()));
+context.execute(EventPublishCommand.of(new ExampleEntityCreatedEvent(new ExampleEntityId(entity.getId()))));
 return entity;
 ```
 
-Temat wiadomości to `example-entity.created.v1`, a treścią jest dziesiętny zapis identyfikatora encji. [Nadawca](src/main/java/com/filipmikolajzeglen/example/ExampleEntityOutboxSender.java) publikuje [zdarzenie](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreatedEvent.java) ze stałym UUID wiadomości i identyfikatorem encji. Przykład korzysta z synchronicznych odbiorców Springa. W produkcji przekaż UUID jako klucz idempotencji i poczekaj na potwierdzenie systemu zewnętrznego. W razie błędu zgłoś wyjątek, aby proces wysyłający ponowił próbę.
+[ExampleEntityCreatedEvent](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreatedEvent.java) zachowuje dotychczasowy temat `example-entity.created.v1` i liczbę w treści JSON. Stały UUID jest częścią koperty. Nadal można obsłużyć oczekujące wiadomości v1. [Nadawca](src/main/java/com/filipmikolajzeglen/example/ExampleEntityOutboxSender.java) używa synchronicznych zdarzeń Springa jako lokalnego transportu.
 
-[fmz-example.properties](src/main/resources/fmz-example.properties) ładuje `classpath:fmz/outbox.sql` i włącza automatyczną wysyłkę. We wdrażanej usłudze przygotuj schemat przez migracje. Domyślnie proces sprawdza tabelę co sekundę, ponawia wysyłkę bez limitu z odstępem rosnącym do pięciu minut i zachowuje wysłane rekordy. Po awarii wiadomość może trafić do odbiorcy ponownie. Rozpoznawaj duplikaty po `messageId`. Zobacz [ustawienia i wznawianie wysyłki](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/README.pl.md#transactional-outbox).
+## Transactional Inbox
 
-- [OutboxDeliverySpec](src/test/groovy/com/filipmikolajzeglen/example/OutboxDeliverySpec.groovy) po pierwszej nieudanej próbie uruchamia Springa ponownie na tej samej bazie PostgreSQL. Trzecia próba udaje się automatycznie. ID pozostaje takie samo, a encja powstaje raz.
-- [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) wyłącza harmonogram i uruchamia wysyłkę ręcznie, aby sprawdzić wycofanie transakcji, widoczność danych z drugiego połączenia i błąd wysyłki. Po błędzie assemblera wyniku w tabeli outbox nie pozostaje rekord. Błąd akcji `afterCommit` nie cofnie już zatwierdzonej wiadomości.
+[ExampleConfiguration](src/main/java/com/filipmikolajzeglen/example/ExampleConfiguration.java) rejestruje subskrypcję. [ExampleEntityEventSubscriber](src/main/java/com/filipmikolajzeglen/example/ExampleEntityEventSubscriber.java) przekazuje każdą dostawę do dispatchera.
+
+```java
+@Bean
+EventSubscription<ExampleEntityCreatedEvent> exampleEntityCreatedSubscription() {
+   return EventSubscription.of(ExampleEntityEventSubscriber.SUBSCRIBER, ExampleEntityCreatedEvent.class,
+         event -> new ExampleEntityLogCreationCommand(event.id()));
+}
+```
+
+```java
+dispatcher.execute(EventReceiveCommand.of(SUBSCRIBER, message));
+```
+
+`example-creation-log` identyfikuje logicznego odbiorcę. W nowej transakcji odbiorcy Inbox zapisuje parę `(subscriber_id, message_id)`, a [executor komendy](src/main/java/com/filipmikolajzeglen/example/ExampleEntityLogCreationCommandExecutor.java) dodaje wpis do [example_creation_log](src/main/resources/example-creation-log.sql). Celowo nie ma tu ograniczenia unikalności na tabeli dziennika. Powtórny zapis blokuje Inbox. Wycofanie transakcji usuwa oba wpisy.
+
+[fmz-example.properties](src/main/resources/fmz-example.properties) włącza wysyłkę i inicjalizuje obie tabele FMZ oraz dziennik. Przy wdrożeniu użyj migracji. Dostawę potwierdź dopiero po zatwierdzeniu transakcji odbiorcy. Dla Kafki zastąp lokalny transport przez [KafkaOutboxSender i KafkaInbox](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/README.pl.md#kafka). Kontrakt, subskrypcja i komenda pozostają takie same.
+
+- [OutboxDeliverySpec](src/test/groovy/com/filipmikolajzeglen/example/OutboxDeliverySpec.groovy) symuluje utratę dwóch potwierdzeń i restart aplikacji. Po trzech dostawach w bazie są jedna encja, jeden wpis odbioru i jeden wpis dziennika.
+- [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) sprawdza uszkodzoną wiadomość, udane ponowienie, wycofanie transakcji zewnętrznej, widoczność zmian z innego połączenia i awarię dostarczenia.
 
 ## Kontrola transakcji w przykładzie
 
