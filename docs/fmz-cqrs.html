@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FMZ CQRS — Jak działa katalog warsztatów?</title>
-<meta name="description" content="Od formularza do historii zmian. Pokaz działania bibliotek FMZ w aplikacji Java.">
+<title>FMZ CQRS — zapis i odczyt na przykładzie katalogu wideo</title>
+<meta name="description" content="Command Query Responsibility Segregation w Javie. Jak biblioteki FMZ pomagają dodawać filmy, wyświetlać listę i kontrolować dostęp do katalogu.">
 <style>
 /* Grafit i miedź */
 :root {
@@ -47,7 +47,7 @@ button:enabled:hover, a:hover { color:var(--b) }
   inset:0;
   display:none;
   grid-template-rows: 2.4cqw auto minmax(0,1fr);
-  padding: 2.8cqw 5.4cqw 7cqw;
+  padding: 2.8cqw 5.4cqw 6.95cqw;
   background: radial-gradient(ellipse at 86% 44%, #59422e2e, transparent 56%),var(--bg);
 }
 .slide.active { display:grid }
@@ -58,13 +58,13 @@ header { display:flex; align-items:center; gap:1.75cqw; font:600 1.12cqw/1.2 var
 h2 { position:relative; font:650 3.73cqw/1.11 var(--sans); letter-spacing:-.034em; margin-top:2.34cqw; text-wrap:balance }
 h2::before { content:''; background:var(--a); width:.32cqw; height:.66em; position:absolute; left:-2cqw; top:50%; transform:translateY(-42%) }
 .body { display:grid; align-items:center; padding-top:1.65cqw; min-width:0 }
-.pair,.two,.points,.end { display:grid; grid-template-columns:1.055fr 1fr; gap:4.7cqw; align-items:center }
+.pair,.two,.points,.end { display:grid; grid-template-columns:1.055fr 1fr; gap:4.1cqw; align-items:center }
 .copy,.stack,.codeStory,.finalCode { display:grid; gap:1.85cqw; min-width:0; align-content:center }
 .stack { gap:2.25cqw }
 .copy { gap:1.9cqw }
 h3 { font-weight:620; font-size:2.12cqw; line-height:1.16; margin-bottom:.58cqw; letter-spacing:-.021em }
 p { color:var(--sub); font-size:1.79cqw; line-height:1.37; letter-spacing:-.011em; text-wrap:pretty }
-.lead { font-size:2.18cqw; line-height:1.31; letter-spacing:-.02em; color:var(--ink); text-wrap:pretty }
+.lead { font-size:2.06cqw; line-height:1.31; letter-spacing:-.02em; color:var(--ink); text-wrap:pretty }
 .key { padding-top:1.31cqw; border-top:1px solid var(--line); font-size:1.67cqw; color:var(--b); line-height:1.38 }
 figure { margin:0; width:100%; min-width:0 }
 .art { width:100%; height:auto; display:block; overflow:visible; font-family:var(--sans) }
@@ -72,26 +72,17 @@ figure { margin:0; width:100%; min-width:0 }
 .cover .body { padding-top:0; position:relative }
 .cover::after { content:''; position:absolute; inset:0 0 6.3cqw; background-image:radial-gradient(#ffe3bf30 .055cqw,transparent .08cqw); background-size:1.53cqw 1.53cqw; mask-image:linear-gradient(to right,transparent 30%,#000); pointer-events:none }
 .coverText { position:relative; z-index:2; justify-self:start }
-h1 { font:700 10.1cqw/.94 Arial,sans-serif; letter-spacing:-.043em }
+h1 { font:700 9.18cqw/.93 Arial,sans-serif; letter-spacing:-.043em }
 em { color:var(--a); font-style:normal }
 h1 em { display:block }
-.coverText p { color:var(--ink); font-size:2.63cqw; margin-top:2.65cqw; line-height:1.23; letter-spacing:-.027em }
-.hero { position:absolute; right:-2.2cqw; top:50%; translate:0 -50%; width:50.4cqw }
+.coverText p { color:var(--ink); font-size:2.23cqw; margin-top:2.15cqw; line-height:1.23; letter-spacing:-.027em }
+.hero { position:absolute; right:-3.7cqw; top:50%; translate:0 -50%; width:48.6cqw }
 small { color:var(--muted); display:block; font:600 1.16cqw/1.3 var(--mono); letter-spacing:.049em; text-transform:uppercase; margin-bottom:.95cqw }
 pre,code { font-family:var(--mono) }
-pre { font-size:1.7cqw; line-height:1.49; letter-spacing:-.025em; color:var(--ink); white-space:pre-wrap; overflow-wrap:anywhere; tab-size:3 }
+pre { font-size:1.65cqw; line-height:1.43; letter-spacing:-.025em; color:var(--ink); white-space:pre-wrap; overflow-wrap:anywhere; tab-size:3 }
 code { font-size:.94em; color:var(--b) }
 .snippet { min-width:0 }
 .snippet pre { color:var(--b) }
-.demo .snippet pre { font-size:2.1cqw }
-.demo .snippet:first-child pre { color:var(--ink) }
-.demo,.finalCode { border-left:1px solid var(--line); padding-left:3.4cqw }
-.demo p { font-size:1.62cqw }
-.codeStory { gap:3cqw }
-.codeStory pre.narrow { display:none }
-.codeStory pre { font-size:1.75cqw; color:var(--ink) }
-.points { padding-top:2cqw; border-top:1px solid var(--line); align-items:start; grid-template-columns:1fr 1fr }
-.points h3 { color:var(--b) }
 table { width:100%; border-collapse:collapse; text-align:left; font-size:1.78cqw; letter-spacing:-.015em; line-height:1.3 }
 th,td { padding:1.23cqw 1.45cqw 1.23cqw 0; border-bottom:1px solid var(--line); font-weight:400 }
 th:last-child,td:last-child { padding-right:0 }
@@ -102,35 +93,66 @@ td strong { color:var(--a); font-weight:600 }
 table + .key { padding-top:0; border:0 }
 .family td,.family th[scope] { padding-block:1.04cqw; font-size:1.64cqw }
 .family code { color:var(--b) }
-.compact { grid-template-columns:1fr 1fr; gap:6cqw }
-.projection td { color:var(--a) }
-.directory td,.directory th[scope] { padding-block:1.35cqw }
-.repo { font-size:1.75cqw; font-weight:600; justify-self:start }
-.finalCode { gap:3.2cqw }
-.finalCode pre { font-size:1.94cqw }
-.ending .lead { font-size:2.23cqw }
-/* The time bar is also a seek control for the entire presentation. */
-nav { position:absolute; bottom:0; left:5.4cqw; right:5.4cqw; height:5.6cqw; display:flex; align-items:center; gap:1.3cqw; color:var(--muted); font-size:1.21cqw; font-weight:500; line-height:1.3 }
-nav button { display:flex; align-items:center; justify-content:center; gap:.54cqw; min-height:2.6cqw }
-nav svg { width:1.53cqw; height:1.53cqw; flex:none }
-#play { color:var(--a); min-width:7.7cqw; justify-content:start }
-#full { margin-left:.36cqw }
-#prev,#next { width:2.6cqw }
-#position { font:1.26cqw var(--mono); color:var(--sub); white-space:nowrap; min-width:5.3cqw; text-align:center }
-#timing { font:1.15cqw var(--mono); margin-right:auto; font-variant-numeric:tabular-nums }
-#progress { appearance:none; padding:0; border:0; position:absolute; margin:0; width:100%; height:1.44cqw; top:-.72cqw; cursor:pointer; background:linear-gradient(to right,var(--a) var(--progress,0%),var(--line) 0) 0 center/100% .19cqw no-repeat }
-#progress::-webkit-slider-thumb { appearance:none; width:.82cqw; height:.82cqw; border-radius:50%; background:var(--a) }
-#progress::-moz-range-thumb { width:.82cqw; height:.82cqw; border:0; border-radius:50%; background:var(--a) }
+
+.coverText .expansion { display:block; font:500 1.73cqw/1.3 var(--sans); letter-spacing:-.02em; color:var(--b); margin-top:1.7cqw }
+.coverText .expansion b { font-weight:700; color:var(--a) }
+.coverText .claim { margin-top:1.75cqw; font-size:1.78cqw; color:var(--sub); line-height:1.32 }
+h2 { font-size:3.64cqw }
+h3 { color:var(--ink) }
+.copy :is(code,b),.lead b { color:var(--b); font-weight:600 }
+.pair { grid-template-columns:1.17fr 1fr }
+.body,.copy,.stack,.pair,.two { min-height:0; min-width:0 }
+.two { grid-template-columns:1fr 1.08fr }
+.two > :nth-child(2) { border-left:1px solid var(--line); padding-left:3.05cqw }
+.two.equal { grid-template-columns:1fr 1fr; align-items:start }
+.two.equal .idea { display:grid; gap:.3cqw }
+.two.equal h3 { font-size:2.5cqw }
+.two.equal p { min-height:5.2cqw }
+.two.equal .snippet { margin-top:1.48cqw }
+.wide { display:grid; gap:2.05cqw }
+.codewide { display:grid; grid-template-columns:.94fr 1.27fr; align-items:center; gap:3.9cqw }
+.codewide pre { font-size:1.55cqw }
+.snippet pre { color:var(--ink) }
+.snippet em { color:var(--a) }
+.snippet .literal { color:var(--b) }
+.snippet .fn { color:var(--a) }
+.snippet .comment { color:var(--muted) }
+.snippet small { font-weight:500; text-transform:none; letter-spacing:.03em; color:var(--a); font-size:1.29cqw; overflow-wrap:anywhere }
+.inline { color:var(--a); font-family:var(--mono) }
+.tight pre { font-size:1.53cqw }
+.tight .stack { gap:1.62cqw }
+.two .copy .idea p { font-size:1.78cqw }
+.diagramTitle { color:var(--b); font:1.32cqw var(--mono) }
+.pair .snippet pre { font-size:1.5cqw }
+.linked code { color:var(--b) }
+table a { text-decoration:none; text-decoration-color:var(--line) }
+table a:hover { text-decoration:underline }
+.family td { line-height:1.25 }
+.slide:has(.family) .stack { gap:1.9cqw }
+.slide:has(.family) .key { text-wrap:balance }
+.family th[scope] { font-weight:500 }
+.movie { display:grid; grid-template-columns:1.06fr 1fr; gap:4cqw; align-items:center }
+.movie figure { padding:0 1.25cqw }
+#deck::after { content:""; position:absolute; bottom:5.95cqw; height:1px; left:5.4cqw; right:5.4cqw; background:var(--line); pointer-events:none }
+.sources,nav { position:absolute; bottom:0; height:5.95cqw; display:flex; align-items:center; line-height:1.32; color:var(--muted) }
+.sources { left:5.4cqw; max-width:52cqw; font:1.18cqw/1.38 var(--mono); gap:.45cqw 1.15cqw; flex-wrap:wrap; align-content:center }
+.sources a { font-family:var(--sans); font-size:1.28cqw; text-decoration:none; color:var(--sub); overflow-wrap:anywhere }
+.sources a:hover { color:var(--a); text-decoration:underline }
+.sources a::after, .linked a::after { content:" ↗"; color:var(--a); font-family:var(--sans) }
+nav { right:5.4cqw; justify-content:flex-end; gap:1.32cqw; font-size:1.34cqw; color:var(--sub); font-weight:500 }
+nav button { min-height:3.5cqw; display:inline-flex; align-items:center; gap:.55cqw }
+#position { min-width:5.55cqw; font:1.29cqw var(--mono); text-align:center }
+#toc { margin-right:1.1cqw; color:var(--muted) }
+#next { color:var(--a); font-weight:600 }
+#toc:hover,#next:enabled:hover { color:var(--b) }
 dialog { background:var(--bg); color:var(--ink); max-height:88dvh; width:min(94vw,870px); border:1px solid var(--line); padding:0; overscroll-behavior:contain }
 dialog::backdrop { background:#08090ad9 }
 .bar { display:flex; align-items:center; justify-content:space-between; gap:18px; position:sticky; top:0; padding:22px 30px; background:var(--bg); border-bottom:1px solid var(--line); z-index:2 }
 .bar strong { font-size:clamp(21px,2.1vw,30px); line-height:1.18; letter-spacing:-.026em }
 .bar button { font-size:16px; color:var(--a) }
-#notes,#chapters { padding:24px 30px 32px }
+#chapters { padding:24px 30px 32px }
 dialog :is(p,pre,a,button) { font-size:17px; line-height:1.52 }
 dialog h3 { margin:24px 0 10px; font-size:19px }
-dialog pre { font:16px/1.5 var(--mono); background:#101215; padding:16px; margin:20px 0 12px; color:var(--b) }
-dialog a { display:block; padding:3px 0; overflow-wrap:anywhere }
 #chapters button { display:flex; align-items:baseline; gap:20px; text-align:left; width:100%; padding:8px 0; border-bottom:1px solid #444 }
 #chapters b { font:17px var(--mono); color:var(--a) }
 #chapters button[aria-current] { color:var(--b); font-weight:bold }
@@ -144,76 +166,81 @@ dialog a { display:block; padding:3px 0; overflow-wrap:anywhere }
 @keyframes slab { 50% { transform:translateY(-12px) } }
 @keyframes turn { to { transform:rotate(360deg) } }
 @keyframes iris { 50% { transform:rotate(15deg) scale(.91) } }
-@keyframes send { 0%,12% {transform:translateX(-90px)} 44%,100% {transform:translateX(90px)} }
+@keyframes send { 0%,12% {transform:translateX(-90px)} 54%,80% {transform:translateX(90px);opacity:1} 85% {transform:translateX(90px);opacity:0} 86%,95% {transform:translateX(-90px);opacity:0} 100% {transform:translateX(-90px);opacity:1} }
 .active h2,.active .coverText { animation:enter .48s ease-out both }
-.active :is(.copy,.stack,.snippet,.points,.finalCode) { animation:enter .57s .08s ease-out both }
+.active :is(.copy,.stack,.snippet,.wide,.idea) { animation:enter .57s .08s ease-out both }
 .active figure { animation:appear .76s .04s ease-out both }
 .active .trace { stroke-dasharray:11 99; animation:trace 3s var(--d,0s) linear infinite }
 .active .slab,.active .float { animation:slab 5.2s var(--d,0s) ease-in-out infinite }
 .active .turn,.active .rotate { animation:turn 29s linear infinite }
 .active .aperture { animation:iris 6s ease-in-out infinite }
-.active .travel { animation:send 5.3s ease-in-out 2 both }
-.paused .active :is(.trace,.slab,.float,.turn,.rotate,.aperture,.travel) { animation-play-state:paused }
-@media(prefers-reduced-motion:reduce) { .slide * { animation:none!important } }
+.active .travel { animation:send 6s ease-in-out infinite }
 
-/* Compact screens retain the same story in a single reading column. */
-@media screen and (max-aspect-ratio: 11/10), screen and (max-width: 580px) {
+@media(prefers-reduced-motion:reduce) { .slide * { animation:none!important } }
+@media screen and (max-aspect-ratio:11/10), screen and (max-width:620px) {
   body { display:block }
   #deck { width:100%; min-height:100dvh; aspect-ratio:auto; overflow:visible }
-  .slide { position:relative; min-height:100dvh; padding:24px 6vw 104px; grid-template-rows:auto auto 1fr; align-content:start }
+  #deck::after { display:none }
+  .slide { position:relative; min-height:100dvh; padding:24px 6vw 94px; grid-template-rows:auto auto 1fr auto; align-content:start; gap:22px }
   header { gap:8px 16px; flex-wrap:wrap; font-size:12px; line-height:1.35 }
   .module { width:100%; margin:0; font-size:13px; white-space:normal }
-  .body { padding-top:22px; align-items:start }
-  .pair,.two,.points,.end { grid-template-columns:100%; gap:28px }
-  .copy,.stack,.codeStory,.finalCode { gap:20px }
-  h2 { font-size:clamp(29px,6.6vw,46px); text-wrap:pretty; margin-top:28px }
+  .body { padding-top:0; align-items:start }
+  .pair,.two,.two.equal,.codewide,.movie { grid-template-columns:100%; gap:23px }
+  .copy,.stack,.tight .stack,.wide { gap:18px }
+  .two > :nth-child(2) { padding:19px 0 0; border-top:1px solid var(--line); border-left:none }
+  h2 { font-size:clamp(28px,6.6vw,46px); text-wrap:pretty; margin-top:6px }
   h2::before { left:-3vw; width:3px; top:.49em }
-  h3 { font-size:21px; margin-bottom:6px }
-  .lead,.ending .lead { font-size:clamp(20px,4.7vw,27px) }
-  p,.key,.demo p { font-size:clamp(17px,3.8vw,22px) }
+  h3,.two.equal h3 { font-size:21px; margin-bottom:6px }
+  .lead { font-size:clamp(20px,4.7vw,27px) }
+  p,.key,.two .copy .idea p { font-size:clamp(17px,3.8vw,22px) }
   .key { padding-top:14px }
-  .cover { grid-template-rows:auto 1fr }
-  .cover .body { align-content:center; gap:12px; padding-top:26px }
-  .hero { position:static; translate:none; width:min(79vw,42vh); justify-self:center }
-  .coverText p { font-size:clamp(22px,5.5vw,36px); margin-top:20px }
-  h1 { font-size:clamp(36px,14vw,88px) }
+  .cover { grid-template-rows:auto 1fr auto }
+  .cover .body { align-content:center; gap:14px; padding-top:10px }
+  .hero { position:static; translate:none; width:min(73vw,34vh); justify-self:center }
+  .coverText p { font-size:clamp(22px,5.5vw,36px); margin-top:16px }
+  .coverText .expansion { font-size:clamp(17px,4.1vw,25px); margin-top:10px; text-wrap:balance }
+  .coverText .claim { font-size:18px; margin-top:12px }
+  h1 { font-size:clamp(38px,14vw,88px) }
   h1 em { display:inline }
-  figure { width:min(100%,440px); justify-self:center }
+  figure { width:min(100%,420px); justify-self:center }
   .cover::after { display:none }
-  .codeStory small { letter-spacing:0; font-size:clamp(10px,3vw,13px) }
-  .codeStory pre { font-size:clamp(12px,3.54vw,17px); line-height:1.37 }
-  .codeStory { gap:16px }
-  .points { gap:16px }
-  small,thead th { font-size:13px; margin-bottom:8px }
-  pre,.codeStory pre,.demo .snippet pre,.finalCode pre,dialog pre { font-size:clamp(14px,3.8vw,18px) }
-  .points,.demo,.finalCode { padding:18px 0 0; border-top:1px solid var(--line); border-left:0 }
-  .repo { font-size:18px }
+  small,.snippet small,thead th { font-size:14px; margin-bottom:8px }
+  .pair .snippet pre,.codewide pre,pre,.tight pre { font-size:clamp(12.5px,3.63vw,18px); white-space:pre-wrap }
+  .two.equal p { min-height:0 }
+  .two.equal .snippet { margin-top:14px }
   table { table-layout:fixed; overflow-wrap:anywhere; font-size:16px }
-  td,th,.family td,.family th[scope],.directory td,.directory th[scope] { padding-block:11px; font-size:clamp(14px,3.4vw,18px) }
+  td,th,.family td,.family th[scope] { padding-block:11px; font-size:clamp(14px,3.4vw,18px) }
   thead th { font-size:12px; letter-spacing:.03em }
-  .family th:first-child { width:43% }
-  .family code { display:block; font-size:clamp(12px,3.2vw,17px) }
-  .directory,.directory tbody,.directory tr,.directory td,.directory th[scope] { display:block; width:100% }
-  .directory thead { display:none }
-  .directory th[scope] { border:none; padding:9px 0 3px; font-size:16px }
-  .directory td { padding:0 0 9px; font-size:clamp(12px,3.6vw,16px) }
-  #s16 th:first-child { width:25% }
-  #s16 th:nth-child(2) { width:43% }
-  #s16 td code { font-size:clamp(11px,3.2vw,15px) }
-  #s5 th:first-child { width:24% }
-  #s5 th:nth-child(2) { width:36% }
-  #s9 .points p { font-size:16px }
-  #s9 .snippet pre { display:none }
-  #s9 .snippet pre.narrow { display:block }
-  nav { position:fixed; inset:auto 0 0; background:#191c20; height:calc(65px + env(safe-area-inset-bottom)); gap:0; padding:0 3vw env(safe-area-inset-bottom); justify-content:space-between; z-index:4 }
-  nav button,#prev,#next { width:auto; min-width:38px; min-height:44px }
-  nav svg { height:21px; width:21px }
-  #play { min-width:40px; justify-content:center }
-  #position { font-size:15px; min-width:60px }
-  #timing,#play span,#full span,#more span,#toc span { display:none }
-  #progress { top:-10px; height:20px; left:0; background-size:100% 3px }
-  #progress::-webkit-slider-thumb { width:12px; height:12px }
-  .bar,#chapters,#notes { padding:16px }
+  .family,.family tbody,.family tr,.family td,.family th[scope] { display:block; width:100% }
+  .family thead { display:none }
+  .family th[scope] { border:none; padding:9px 0 2px; font-size:16px; font-weight:600 }
+  .family td { padding:0 0 9px; font-size:clamp(14px,3.7vw,17px) }
+  .family td code { font-size:clamp(12px,3.52vw,16px) }
+  .sources { position:static; width:100%; max-width:none; font-size:13px; border-top:1px solid var(--line); padding-top:12px; gap:6px 12px; height:auto }
+  .sources a { font-size:14px }
+  nav { position:fixed; inset:auto 0 0; background:#191c20; height:calc(60px + env(safe-area-inset-bottom)); gap:0; padding:0 4vw env(safe-area-inset-bottom); justify-content:space-between; z-index:4; font-size:14px; border-top:1px solid var(--line) }
+  nav button { width:auto; min-width:38px; min-height:44px; justify-content:center }
+  #position { font-size:14px; min-width:54px }
+  .bar,#chapters { padding:16px }
+  .changes th:first-child { width:25% }
+  .changes th:nth-child(2) { width:43% }
+  .changes code { font-size:clamp(11px,3.2vw,15px) }
+  .slide:not(.cover) { padding:18px 5.5vw 74px; gap:16px }
+  .slide:not(.cover) .pair figure { width:min(64vw, 31dvh, 360px) }
+  .slide[data-page="2"] .pair figure { width:min(80vw,37dvh,405px) }
+  .slide:not(.cover) p { font-size:clamp(16px,3.7vw,22px); line-height:1.32 }
+  .slide:not(.cover) .lead { font-size:clamp(18px,4.35vw,25px) }
+  .slide:not(.cover) h2 { font-size:clamp(26px,6.1vw,43px) }
+  .pair,.two,.two.equal,.codewide,.movie { gap:16px }
+  .copy,.stack,.tight .stack,.wide { gap:14px }
+  .key { padding-top:11px }
+  .sources { padding-top:9px; gap:3px 11px }
+  .sources a { font-size:13px }
+  .snippet small { margin-bottom:5px }
+  .pair .snippet pre,.codewide pre,pre,.tight pre { font-size:clamp(12.5px,3.45vw,18px); line-height:1.37 }
+  pre { tab-size:2 }
+  .family td code { font-size:clamp(12px,3.35vw,17px) }
+  .slide[data-page="16"] pre { font-size:clamp(10.5px,2.88vw,17px); letter-spacing:-.04em }
 }
 @media print {
   @page { size:13.33333in 7.5in; margin:0 }
@@ -222,7 +249,9 @@ dialog a { display:block; padding:3px 0; overflow-wrap:anywhere }
   .slide,.slide.active { position:relative; display:grid!important; height:56.25cqw; break-after:page; print-color-adjust:exact; -webkit-print-color-adjust:exact }
   .slide:last-of-type { break-after:auto }
   * { animation:none!important; transition:none!important }
-  nav,dialog { display:none!important }
+  nav,dialog,#deck::after { display:none!important }
+  .sources { max-width:89cqw }
+  .slide::after { content:attr(data-page); font:1.45cqw var(--mono); position:absolute; bottom:2.1cqw; right:5.4cqw }
 }
 </style>
 </head>
@@ -230,15 +259,20 @@ dialog a { display:block; padding:3px 0; overflow-wrap:anywhere }
 <main id="deck" aria-label="FMZ CQRS w praktyce">
 <svg xmlns="http://www.w3.org/2000/svg" class="defs" aria-hidden="true"><defs><pattern id="grid" width="46" height="46" patternUnits="userSpaceOnUse"><path d="M46 0H0V46" fill="none" stroke="#fdd3b4" stroke-opacity=".14" stroke-width="1"/><circle cx="0" cy="0" r="2" fill="#ffb88a" opacity=".39"/></pattern></defs></svg>
 <div id="slides">
-<section class="slide cover" aria-label="FMZ CQRS" data-seconds="10" data-group="Katalog warsztatów" id="s1">
-<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Katalog warsztatów</span><span class="module">Java 21</span></header>
+<section class="slide cover" data-page="1" data-chapter="Podstawy CQRS" aria-label="FMZ CQRS">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Podstawy CQRS</span><span class="module">Biblioteki dla Javy</span></header>
 
 <div class="body">
-<div class="coverText"><h1>FMZ <em>CQRS</em></h1>
-<p>Co dzieje się po kliknięciu<br>„Dodaj warsztat”?</p></div>
+<div class="coverText">
+<h1>FMZ <em>CQRS</em></h1>
+<div lang="en" class="expansion">Command Query Responsibility Segregation</div>
+<p>Komenda zmienia dane.<br>Zapytanie je odczytuje.</p>
+<p class="claim">Jak zbudować katalog wideo w Javie<br>z bibliotekami FMZ?</p>
+</div>
 <figure class="hero">
 <svg role="img" aria-label="Warstwy aplikacji CQRS połączone ścieżkami danych" class="art" viewBox="0 0 600 520" xmlns="http://www.w3.org/2000/svg">
-<title>Warstwy aplikacji CQRS połączone ścieżkami danych</title><defs><linearGradient id="plane0" x2="95%" y2="100%"><stop stop-color="#302e30"/><stop offset="1" stop-color="#181c21"/></linearGradient><linearGradient id="plane1" x2="95%" y2="100%"><stop stop-color="#5d3b30"/><stop offset="1" stop-color="#181c21"/></linearGradient><linearGradient id="plane2" x2="95%" y2="100%"><stop stop-color="#383b43"/><stop offset="1" stop-color="#181c21"/></linearGradient></defs><g opacity=".36">
+<title>Warstwy aplikacji CQRS połączone ścieżkami danych</title><defs><linearGradient id="plane0" x2="95%" y2="100%"><stop stop-color="#302e30"/><stop offset="1" stop-color="#181c21"/></linearGradient><linearGradient id="plane1" x2="95%" y2="100%"><stop stop-color="#5d3b30"/><stop offset="1" stop-color="#181c21"/></linearGradient><linearGradient id="plane2" x2="95%" y2="100%"><stop stop-color="#383b43"/><stop offset="1" stop-color="#181c21"/></linearGradient></defs>
+<g opacity=".36">
 <path d="M-160 420l550 -268M-160 140l550 268" fill="none" stroke="var(--line)" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round" />
 <path d="M-120 420l550 -268M-120 140l550 268" fill="none" stroke="var(--line)" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round" />
 <path d="M-80 420l550 -268M-80 140l550 268" fill="none" stroke="var(--line)" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round" />
@@ -411,170 +445,97 @@ dialog a { display:block; padding:3px 0; overflow-wrap:anywhere }
 <circle cx="310" cy="251" r="4.2" fill="var(--a)" stroke="none" stroke-width="2" />
 </svg></figure>
 </div>
-<template>
-<p>FMZ to zestaw bibliotek dla aplikacji w Javie. W tej historii pracownia fotograficzna używa ich do obsługi katalogu. Warsztat jest przykładową interpretacją obiektu ExampleEntity z repozytorium. Przykład udostępnia serwery REST i gRPC, a sam formularz jest ilustracją.</p>
-<h3>Kod źródłowy</h3>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example" target="_blank" rel="noopener noreferrer">fmz-cqrs-example ↗</a></template>
+<footer class="sources"><span>Źródła</span><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-core" target="_blank" rel="noopener noreferrer">fmz-cqrs-core</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example" target="_blank" rel="noopener noreferrer">fmz-cqrs-example</a></footer>
 </section>
 
-<section class="slide " aria-label="Pracownia dodaje warsztat „Portret”" data-seconds="17" data-group="Katalog warsztatów" id="s2">
-<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Katalog warsztatów</span><span class="module">Przykład</span></header>
-<h2>Pracownia dodaje warsztat „Portret”</h2>
-<div class="body">
-<div class="pair">
-<div class="copy"><p class="lead">Organizatorka wpisuje „Portret” i 45 minut. Po zapisaniu warsztat ma się pojawić w katalogu.</p>
-<p>Czytelnicy mają widzieć ofertę, a tylko uprawnione osoby mogą ją zmieniać. Każdy nowy warsztat powinien trafić do historii tylko raz.</p><p class="key">FMZ to zestaw bibliotek dla Javy. Pomaga programistom zapisać każdą z tych reguł w jednym miejscu.</p></div>
-<figure>
-<svg class="art" role="img" aria-label="Obiektyw aparatu i czas warsztatu" viewBox="0 0 600 420">
-<title>Obiektyw aparatu i czas warsztatu</title><rect x="1" y="1" width="598" height="418" fill="url(#grid)"/>
-<g transform="translate(300 208)" >
-<circle cx="0" cy="0" r="189" fill="none" stroke="var(--line)" stroke-width="2"/>
-<circle cx="0" cy="0" r="167" fill="var(--plate)" stroke="var(--a)" stroke-width="2"/>
-<circle cx="0" cy="0" r="155" fill="none" stroke="var(--line)" stroke-width="2"/>
-<circle cx="0" cy="0" r="126" fill="var(--bg)" stroke="var(--ink)" stroke-width="2"/>
-<g class="rotate">
-<path d="M0 -147v12" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(0)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(6)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(12)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(18)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(24)"/>
-<path d="M0 -147v12" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(30)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(36)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(42)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(48)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(54)"/>
-<path d="M0 -147v12" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(60)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(66)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(72)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(78)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(84)"/>
-<path d="M0 -147v12" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(90)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(96)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(102)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(108)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(114)"/>
-<path d="M0 -147v12" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(120)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(126)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(132)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(138)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(144)"/>
-<path d="M0 -147v12" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(150)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(156)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(162)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(168)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(174)"/>
-<path d="M0 -147v12" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(180)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(186)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(192)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(198)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(204)"/>
-<path d="M0 -147v12" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(210)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(216)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(222)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(228)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(234)"/>
-<path d="M0 -147v12" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(240)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(246)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(252)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(258)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(264)"/>
-<path d="M0 -147v12" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(270)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(276)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(282)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(288)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(294)"/>
-<path d="M0 -147v12" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(300)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(306)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(312)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(318)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(324)"/>
-<path d="M0 -147v12" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(330)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(336)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(342)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(348)"/>
-<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(354)"/></g>
-<g class="aperture">
-<path d="M0 -121A121 121 0 0 1 85.56 -85.56L70 29 70 -29Z" fill="#44322a" stroke="var(--a)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="rotate(0)"/>
-<path d="M0 -121A121 121 0 0 1 85.56 -85.56L70 29 70 -29Z" fill="#654431" stroke="var(--a)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="rotate(45)"/>
-<path d="M0 -121A121 121 0 0 1 85.56 -85.56L70 29 70 -29Z" fill="#44322a" stroke="var(--a)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="rotate(90)"/>
-<path d="M0 -121A121 121 0 0 1 85.56 -85.56L70 29 70 -29Z" fill="#654431" stroke="var(--a)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="rotate(135)"/>
-<path d="M0 -121A121 121 0 0 1 85.56 -85.56L70 29 70 -29Z" fill="#44322a" stroke="var(--a)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="rotate(180)"/>
-<path d="M0 -121A121 121 0 0 1 85.56 -85.56L70 29 70 -29Z" fill="#654431" stroke="var(--a)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="rotate(225)"/>
-<path d="M0 -121A121 121 0 0 1 85.56 -85.56L70 29 70 -29Z" fill="#44322a" stroke="var(--a)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="rotate(270)"/>
-<path d="M0 -121A121 121 0 0 1 85.56 -85.56L70 29 70 -29Z" fill="#654431" stroke="var(--a)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="rotate(315)"/></g>
-<circle cx="0" cy="0" r="78" fill="var(--bg)" stroke="var(--a)" stroke-width="2"/>
-<text x="0" y="9" fill="var(--ink)" text-anchor="middle" font-size="56" font-weight="600">45</text>
-<text x="0" y="43" fill="var(--a)" text-anchor="middle" font-size="23" font-weight="600">min</text></g>
-<path d="M17 76V18H75M525 18H583V76M17 344V402H75M525 402H583V344" fill="none" stroke="var(--b)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
-</svg></figure></div>
-</div>
-<template>
-<p>Warsztat w naszym przykładzie ma nazwę, czas trwania, status aktywności i opcjonalny opis. W kodzie serwera nazwa to label, a czas trwania to minutes. Poniżej widać treść żądania wysyłanego przez aplikację organizatorki.</p><pre>POST /entities
-
-{
-  "label": "Portret",
-  "minutes": 45
-}</pre>
-<h3>Kod źródłowy</h3>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntity.java" target="_blank" rel="noopener noreferrer">ExampleEntity.java ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityRestController.java" target="_blank" rel="noopener noreferrer">ExampleEntityRestController.java ↗</a></template>
-</section>
-
-<section class="slide " aria-label="Druga aplikacja potrzebuje tych samych reguł" data-seconds="18" data-group="Katalog warsztatów" id="s3">
-<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Katalog warsztatów</span><span class="module">fmz-cqrs-example</span></header>
-<h2>Druga aplikacja potrzebuje tych samych reguł</h2>
-<div class="body">
-<div class="pair">
-<div class="copy"><p class="lead">Panel pracowni wysyła dane przez REST. Teraz partner chce dodać warsztat ze swojego systemu przez gRPC.</p>
-<p>To dwa sposoby komunikacji z serwerem. Co się stanie, jeśli tylko jedna aplikacja odrzuci warsztat trwający zero minut?</p><p class="key">W FMZ obie drogi prowadzą do tej samej komendy. Wystarczy sprawdzić czas w jednym miejscu.</p></div>
-<figure>
-<svg class="art" role="img" aria-label="Dwa protokoły prowadzą do jednej operacji" viewBox="0 0 600 420">
-<title>Dwa protokoły prowadzą do jednej operacji</title><rect x="1" y="1" width="598" height="418" fill="url(#grid)"/>
-<path d="M94 111H204L284 209H487" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
-<path d="M94 111H204L284 209H487" fill="none" stroke="var(--a)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:0s"/>
-<path d="M94 307H204L284 209H487" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
-<path d="M94 307H204L284 209H487" fill="none" stroke="var(--b)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:-1.6s"/>
-<g transform="translate(94 111)" >
-<path d="M-28 -35H9L28 -16V35H-28Z" fill="var(--plate)" stroke="var(--ink)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" />
-<path d="M9 -35V-16H28" fill="var(--b)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
-<path d="M-17 -6H15M-17 6H15M-17 18H4" fill="none" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" /></g>
-<g transform="translate(94 307)" >
-<path d="M0 -43L46 -20 0 3 -46 -20Z" fill="var(--a)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
-<path d="M-46 -20L0 3V43L-46 20Z" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
-<path d="M46 -20L0 3V43L46 20Z" fill="var(--b)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /></g>
-<circle cx="284" cy="209" r="9" fill="var(--a)" stroke="var(--a)" stroke-width="2"/>
-<text x="94" y="47" fill="var(--b)" text-anchor="middle" font-size="24" font-weight="600">REST</text>
-<text x="94" y="391" fill="var(--b)" text-anchor="middle" font-size="24" font-weight="600">gRPC</text>
-<g transform="translate(477 209)" >
-<circle cx="0" cy="0" r="75" fill="var(--plate)" stroke="var(--a)" stroke-width="2"/>
-<path d="M0 -43L46 -20 0 3 -46 -20Z" fill="var(--a)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
-<path d="M-46 -20L0 3V43L-46 20Z" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
-<path d="M46 -20L0 3V43L46 20Z" fill="var(--b)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /></g>
-<text x="477" y="326" fill="var(--ink)" text-anchor="middle" font-size="26" font-weight="600">Dodaj warsztat</text>
-<text x="477" y="105" fill="var(--a)" text-anchor="middle" font-size="24" font-weight="600">FMZ</text>
-</svg></figure></div>
-</div>
-<template>
-<p>API to zestaw operacji dostępnych dla innych programów. Tutaj Spring MVC obsługuje JSON przez HTTP, a gRPC korzysta z kontraktu Protobuf. Oba serwery przekazują dane do ExampleEntityApi. Każda trasa wymaga odrębnego sprawdzenia uprawnień.</p><pre>REST    POST /entities
-gRPC    /example.v1.Entities/Create</pre>
-<h3>Kod źródłowy</h3>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityApi.java" target="_blank" rel="noopener noreferrer">ExampleEntityApi.java ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityGrpcService.java" target="_blank" rel="noopener noreferrer">ExampleEntityGrpcService.java ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/proto/entities.proto" target="_blank" rel="noopener noreferrer">entities.proto ↗</a></template>
-</section>
-
-<section class="slide " aria-label="CQRS oddziela zmiany od odczytu" data-seconds="22" data-group="Katalog warsztatów" id="s4">
-<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Katalog warsztatów</span><span class="module">fmz-cqrs-core</span></header>
-<h2>CQRS oddziela zmiany od odczytu</h2>
+<section class="slide" data-page="2" data-chapter="Podstawy CQRS" aria-label="Jeden film, dwa różne zadania">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Podstawy CQRS</span><span class="module">fmz-cqrs-example</span></header>
+<h2>Jeden film, dwa różne zadania</h2>
 <div class="body">
 <div class="pair">
 <div class="copy">
+<p class="lead">Autor nagrał 12-minutowy poradnik „Domowa pizza”. Plik wideo jest już na serwerze. W katalogu trzeba zapisać jego tytuł i długość.</p>
 <div class="idea">
-<h3>„Dodaj warsztat” to komenda</h3>
-<p>Zmienia dane. W FMZ za wykonanie komendy odpowiada Executor.</p></div>
+<h3>Autor dodaje film</h3>
+<p>Komenda tworzy wpis w katalogu.</p>
+</div>
 <div class="idea">
-<h3>„Pokaż katalog” to zapytanie</h3>
-<p>Performer odczytuje dane. FMZ pilnuje, by zapytanie nie mogło uruchomić komendy.</p></div><p class="key">Dispatcher wybiera klasę, która obsłuży żądanie. Zapis i odczyt mogą korzystać z jednej bazy.</p></div>
+<h3>Widz przegląda filmy</h3>
+<p>Zapytanie pobiera listę tytułów i czas trwania każdego nagrania.</p>
+</div>
+</div>
+<figure>
+<svg class="art" role="img" aria-label="Wpis w katalogu wideo. Domowa pizza, 12 minut" viewBox="0 0 600 420">
+<title>Wpis w katalogu wideo. Domowa pizza, 12 minut</title><rect x="1" y="1" width="598" height="418" fill="url(#grid)"/>
+<path d="M53 51H547V364H53Z" fill="var(--plate)" stroke="var(--b)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M75 74H525V279H75Z" fill="var(--bg)" stroke="var(--line)" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M88 59h16v7h-16Z" fill="var(--muted)" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M129 59h16v7h-16Z" fill="var(--muted)" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M170 59h16v7h-16Z" fill="var(--muted)" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M211 59h16v7h-16Z" fill="var(--muted)" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M252 59h16v7h-16Z" fill="var(--muted)" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M293 59h16v7h-16Z" fill="var(--muted)" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M334 59h16v7h-16Z" fill="var(--muted)" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M375 59h16v7h-16Z" fill="var(--muted)" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M416 59h16v7h-16Z" fill="var(--muted)" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M457 59h16v7h-16Z" fill="var(--muted)" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M498 59h16v7h-16Z" fill="var(--muted)" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" />
+<g transform="translate(300 170)" >
+<g class="float">
+<path d="M-91 -49Q0 -105 91 -49L0 99Z" fill="#59392c" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-91 -49Q0 -105 91 -49" fill="none" stroke="var(--b)" stroke-width="16" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-80 -38Q0 -85 80 -38" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="-34" cy="-23" r="13" fill="#b45937" stroke="var(--a)" stroke-width="2"/>
+<circle cx="32" cy="-23" r="13" fill="#b45937" stroke="var(--a)" stroke-width="2"/>
+<circle cx="0" cy="29" r="13" fill="#b45937" stroke="var(--a)" stroke-width="2"/>
+<path d="M-6 -28l11 -7M-29 5l8 6M16 -1l9 -5M-6 59l7 -2" fill="none" stroke="var(--b)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" /></g></g>
+<path d="M73 303l22 15-22 15Z" fill="var(--a)" stroke="var(--a)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<text x="112" y="329" fill="var(--ink)" text-anchor="start" font-size="29" font-weight="600">Domowa pizza</text>
+<text x="518" y="329" fill="var(--b)" text-anchor="end" font-size="26" font-weight="600">12 min</text>
+</svg></figure>
+</div>
+</div>
+<footer class="sources"><span>Źródła</span><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntity.java" target="_blank" rel="noopener noreferrer">ExampleEntity.java</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/README.pl.md" target="_blank" rel="noopener noreferrer">Opis przykładu</a></footer>
+</section>
+
+<section class="slide" data-page="3" data-chapter="Podstawy CQRS" aria-label="Po co oddzielać zapis od odczytu?">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Podstawy CQRS</span><span class="module">fmz-cqrs-core</span></header>
+<h2>Po co oddzielać zapis od odczytu?</h2>
+<div class="body">
+<div class="stack">
+<p class="lead">Załóżmy, że na liście filmów ma się pojawić nowy filtr. Czy trzeba wtedy poprawiać kod odpowiedzialny za ich dodawanie?</p>
+<table class="">
+<thead><tr><th>Wymaganie</th><th>Gdzie zmieniamy kod</th></tr></thead>
+<tbody><tr><th scope="row">Film musi trwać co najmniej minutę.</th><td>W regule sprawdzającej czas trwania.</td></tr>
+<tr><th scope="row">Widz chce widzieć tylko aktywne filmy.</th><td>W filtrze zapytania o listę.</td></tr>
+<tr><th scope="row">Lista ma pokazywać po 20 filmów.</th><td>W ustawieniach rozmiaru strony wyników.</td></tr></tbody></table>
+<p class="key">CQRS rozdziela odpowiedzialność w kodzie. Filtr zmieniamy w zapytaniu. Komenda dodająca film pozostaje bez zmian. Obie operacje mogą korzystać z jednej bazy.</p>
+</div>
+</div>
+<footer class="sources"><span>Źródła</span><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-core" target="_blank" rel="noopener noreferrer">fmz-cqrs-core</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityQuery.java" target="_blank" rel="noopener noreferrer">ExampleEntityQuery.java</a></footer>
+</section>
+
+<section class="slide" data-page="4" data-chapter="Podstawy CQRS" aria-label="Jak FMZ wybiera właściwy kod?">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Podstawy CQRS</span><span class="module">fmz-cqrs-core</span></header>
+<h2>Jak FMZ wybiera właściwy kod?</h2>
+<div class="body">
+<div class="pair">
+<div class="copy">
+<p class="lead">FMZ to zestaw bibliotek dla Javy. Dispatcher wybiera klasę, która obsłuży daną komendę lub zapytanie.</p>
+<div class="snippet">
+<small>Executor wykonuje komendę</small>
+<pre>dispatcher.<em>execute</em>(command);</pre>
+</div>
+<div class="snippet">
+<small>Na zapytanie odpowiada Performer</small>
+<pre>dispatcher.<em>perform</em>(query,
+   ResultStrategy.<em>all</em>());</pre>
+</div>
+<p class="key">Tutaj all() oznacza całą listę wyników. FMZ blokuje próbę uruchomienia komendy z zapytania.</p>
+</div>
 <figure>
 <svg class="art" role="img" aria-label="Dispatcher przekazuje komendę do executora, a zapytanie do performera" viewBox="0 0 600 420">
 <title>Dispatcher przekazuje komendę do executora, a zapytanie do performera</title><rect x="1" y="1" width="598" height="418" fill="url(#grid)"/>
@@ -605,97 +566,59 @@ gRPC    /example.v1.Entities/Create</pre>
 <text x="468" y="394" fill="var(--ink)" text-anchor="middle" font-size="26" font-weight="600">Performer</text>
 <text x="306" y="65" fill="var(--a)" text-anchor="middle" font-size="22" font-weight="600">execute</text>
 <text x="306" y="379" fill="var(--b)" text-anchor="middle" font-size="22" font-weight="600">perform</text>
-</svg></figure></div>
+</svg></figure>
 </div>
-<template>
-<p>CQRS oznacza Command Query Responsibility Segregation. Dispatcher wybiera właściwą obsługę na podstawie typu operacji. Komenda może zwrócić wynik, choćby identyfikator utworzonego warsztatu. Zapytanie przyjmuje dodatkowo strategię wyniku.</p><pre>var created = dispatcher.execute(command);
-var entries = dispatcher.perform(query, ResultStrategy.all());</pre>
-<h3>Kod źródłowy</h3>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-core" target="_blank" rel="noopener noreferrer">fmz-cqrs-core ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java" target="_blank" rel="noopener noreferrer">ExampleEntityUsage.java ↗</a></template>
+</div>
+<footer class="sources"><span>Źródła</span><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-core" target="_blank" rel="noopener noreferrer">fmz-cqrs-core</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java" target="_blank" rel="noopener noreferrer">ExampleEntityUsage.java</a></footer>
 </section>
 
-<section class="slide " aria-label="Czy partner może dodać warsztat?" data-seconds="20" data-group="Dodawanie warsztatu" id="s5">
-<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Dodawanie warsztatu</span><span class="module">fmz-security</span></header>
-<h2>Czy partner może dodać warsztat?</h2>
+<section class="slide" data-page="5" data-chapter="Zapis filmu" aria-label="Jak autor dodaje film?">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Zapis filmu</span><span class="module">fmz-cqrs-example</span></header>
+<h2>Jak autor dodaje film?</h2>
 <div class="body">
-<div class="stack"><p class="lead">Serwer sprawdza, kto wysłał żądanie i czy wolno mu użyć wybranej metody. W obu próbach partner A podaje ten sam poprawny token, czyli swój tajny klucz.</p>
-<table class=""><thead>
-<tr><th>Klient</th><th>Droga do serwera</th><th>Decyzja</th></tr></thead><tbody>
-<tr><th scope="row">partner-a</th><td>REST · POST /entities</td><td><strong>Zgoda</strong> · warsztat powstaje</td></tr>
-<tr><th scope="row">partner-a</th><td>gRPC · Create</td><td>Odmowa · baza bez zmian</td></tr></tbody></table><p class="key">Pracownia może zezwolić na dodawanie przez REST i nadal blokować tę samą operację przez gRPC.</p></div>
+<div class="codewide">
+<div class="copy">
+<p class="lead">Serwer odbiera tytuł i długość filmu z formularza. Zbiera je w obiekcie do wymiany danych, czyli DTO (Data Transfer Object).</p>
+<p>W repozytorium przykładowy wpis nazywa się <code>ExampleEntity</code>. Dla filmu pole <code>label</code> to tytuł, a <code>minutes</code> to długość w minutach.</p>
 </div>
-<template>
-<p>Token jest sekretem potwierdzającym tożsamość klienta. ClientApi sprawdza parę identyfikatora i tokenu oraz trasę na podstawie katalogu operacji. W przykładzie partner-a ma dostęp do utworzenia wyłącznie przez REST. Można też przyznać uprawnienia według grupy albo nazwy komendy lub zapytania.</p><pre>clients:
-  partner-a:
-    token-ref: "vault:kv/data/fmz/clients/partner-a#token"
-    operations: [example-entity.create]
-    rest: ["POST /entities"]
+<div class="copy">
+<div class="snippet">
+<small>Dane formularza</small>
+<pre>{<span class="literal">"label"</span>:<span class="literal">"Domowa pizza"</span>,<span class="literal">"minutes"</span>:12}</pre>
+</div>
+<div class="snippet">
+<small>Ta sama operacja w Javie</small>
+<pre><em>var</em> dto = ExampleEntityCreateCommandDTO.builder()
+   .<em>withLabel</em>(<span class="literal">"Domowa pizza"</span>)
+   .<em>withMinutes</em>(<em>new</em> ExampleMinutes(12))
+   .<em>build</em>();
 
-REST → 201 Created
-gRPC → PERMISSION_DENIED</pre>
-<h3>Kod źródłowy</h3>
-<a href="https://github.com/filipmikolajzeglen/fmz-security" target="_blank" rel="noopener noreferrer">fmz-security ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/clients.yml" target="_blank" rel="noopener noreferrer">clients.yml ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/test/java/com/filipmikolajzeglen/example/NetworkAuthorizationTest.java" target="_blank" rel="noopener noreferrer">NetworkAuthorizationTest.java ↗</a></template>
+<em>var</em> film = dispatcher.<em>execute</em>(dto);</pre>
+</div>
+</div>
+</div>
+</div>
+<footer class="sources"><span>Źródła</span><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandDTO.java" target="_blank" rel="noopener noreferrer">ExampleEntityCreateCommandDTO.java</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java" target="_blank" rel="noopener noreferrer">ExampleEntityUsage.java</a></footer>
 </section>
 
-<section class="slide " aria-label="Skąd serwer zna token partnera?" data-seconds="17" data-group="Dodawanie warsztatu" id="s6">
-<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Dodawanie warsztatu</span><span class="module">fmz-security-vault</span></header>
-<h2>Skąd serwer zna token partnera?</h2>
-<div class="body">
-<div class="pair">
-<div class="copy"><p class="lead">W pliku z uprawnieniami serwer znajduje adres sekretu. Sam sekret pobiera z magazynu Vault.</p>
-<p>Kiedy pracownia wymieni token, serwer odświeży dane dostępu i odrzuci poprzedni token.</p><p class="key">Pracownia może wymienić sekret bez zmiany kodu i bez restartu aplikacji.</p></div>
-<figure>
-<svg role="img" aria-label="Poświadczenia klienta w Vault" class="art" viewBox="0 0 600 420" xmlns="http://www.w3.org/2000/svg">
-<title>Poświadczenia klienta w Vault</title><rect x="1" y="1" width="598" height="418" fill="url(#grid)"/>
-<path d="M105 208H469" fill="none" stroke="var(--line)" stroke-width="2.48" stroke-linejoin="round" stroke-linecap="round" />
-<path d="M105 208H469" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:-1s"/><rect x="328" y="78" width="211" height="247" rx="17" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" /><rect x="345" y="94" width="177" height="215" rx="11" fill="var(--bg)" stroke="var(--line)" stroke-width="2" />
-<g transform="translate(433 200) scale(1)" >
-<circle cx="0" cy="0" r="65" fill="var(--plate)" stroke="var(--ink)" stroke-width="3" />
-<g class="turn">
-<path d="M0 -39V-54" fill="none" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(0)"/>
-<path d="M0 -39V-54" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(30)"/>
-<path d="M0 -39V-54" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(60)"/>
-<path d="M0 -39V-54" fill="none" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(90)"/>
-<path d="M0 -39V-54" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(120)"/>
-<path d="M0 -39V-54" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(150)"/>
-<path d="M0 -39V-54" fill="none" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(180)"/>
-<path d="M0 -39V-54" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(210)"/>
-<path d="M0 -39V-54" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(240)"/>
-<path d="M0 -39V-54" fill="none" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(270)"/>
-<path d="M0 -39V-54" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(300)"/>
-<path d="M0 -39V-54" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(330)"/>
-<path d="M-25 0H25M0 -25V25" fill="none" stroke="var(--a)" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
-<circle cx="0" cy="0" r="11" fill="var(--b)" stroke="none" stroke-width="2" /></g></g>
-<g transform="translate(114 204) scale(1)" >
-<g class="float">
-<circle cx="-16" cy="0" r="50" fill="var(--bg)" stroke="var(--a)" stroke-width="17" />
-<path d="M34 0H135V24M101 0V24" fill="none" stroke="var(--a)" stroke-width="17" stroke-linejoin="round" stroke-linecap="round" /></g></g>
-<text x="145" y="332" fill="var(--ink)" font-family="var(--sans)" font-size="24" font-weight="600" text-anchor="middle" >Serwis FMZ</text>
-<text x="435" y="371" fill="var(--ink)" font-family="var(--sans)" font-size="23" font-weight="600" text-anchor="middle" >Vault KV v2</text>
-</svg></figure></div>
-</div>
-<template>
-<p>Adapter VaultKvSource pobiera token i datę jego ważności przez Vault Proxy. Odświeżenie dotyczy pojedynczej instancji. W profilu lokalnym przykład może zamiast Vaulta używać zmiennych środowiskowych. Ich zmiana wymaga ponownego uruchomienia.</p><pre>token-ref: "vault:kv/data/fmz/clients/partner-a#token"</pre>
-<h3>Kod źródłowy</h3>
-<a href="https://github.com/filipmikolajzeglen/fmz-security-vault" target="_blank" rel="noopener noreferrer">fmz-security-vault ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleClientConfiguration.java" target="_blank" rel="noopener noreferrer">ExampleClientConfiguration.java ↗</a></template>
-</section>
-
-<section class="slide " aria-label="Jak formularz staje się komendą?" data-seconds="22" data-group="Dodawanie warsztatu" id="s7">
-<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Dodawanie warsztatu</span><span class="module">fmz-assemblers</span></header>
-<h2>Jak formularz staje się komendą?</h2>
+<section class="slide" data-page="6" data-chapter="Zapis filmu" aria-label="Jak dane z formularza stają się komendą?">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Zapis filmu</span><span class="module">fmz-assemblers</span></header>
+<h2>Jak dane z formularza stają się komendą?</h2>
 <div class="body">
 <div class="pair">
 <div class="copy">
-<div class="idea">
-<h3>Formularz zawiera nazwę i czas</h3>
-<p>Serwer zbiera te pola w obiekcie do wymiany danych. Programiści nazywają go DTO.</p></div>
-<div class="idea">
-<h3>Assembler tłumaczy dane</h3>
-<p>Z publicznego DTO tworzy wewnętrzną komendę. Po wykonaniu operacji drugi assembler przygotowuje odpowiedź.</p></div><p class="key">Partner może korzystać z formularza bez znajomości klas serwera.</p></div>
+<p class="lead">Assembler tworzy komendę z danych DTO. Tytuł przekazuje do typu ExampleLabel, który odrzuca puste nazwy.</p>
+<div class="snippet">
+<small>Fragment metody assemble</small>
+<pre><em>return</em> <em>new</em> ExampleEntityCreateCommand(
+   <em>new</em> ExampleLabel(dto.getLabel()),
+   dto.getMinutes(),
+   dto.getActive());</pre>
+</div>
+<p class="key">Aplikacja autora zna pola formularza. Wewnętrzna komenda pozostaje w kodzie serwera.</p>
+</div>
 <figure>
 <svg class="art" role="img" aria-label="Assembler tłumaczy dane w obu kierunkach" viewBox="0 0 600 420">
 <title>Assembler tłumaczy dane w obu kierunkach</title><rect x="1" y="1" width="598" height="418" fill="url(#grid)"/>
@@ -719,90 +642,371 @@ gRPC → PERMISSION_DENIED</pre>
 <path d="M-25 -14H25L12 -27M25 14H-25L-12 27" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" /></g>
 <text x="300" y="80" fill="var(--ink)" text-anchor="middle" font-size="26" font-weight="600">Assembler</text>
 <text x="300" y="385" fill="var(--b)" text-anchor="middle" font-size="22" font-weight="600">odpowiedź do klienta</text>
-</svg></figure></div>
+</svg></figure>
 </div>
-<template>
-<p>ExampleEntityCreateCommandAssembler wiąże publiczne DTO z komendą i assemblerem wyniku. Adnotacja ApiOperation opisuje metodę po stronie serwera. Publiczne DTO można kompilować bez wewnętrznej komendy i bibliotek bezpieczeństwa.</p><pre>public ExampleEntityCreateCommand assemble(ExampleEntityCreateCommandDTO dto)
-{
-   return new ExampleEntityCreateCommand(
-         new ExampleLabel(dto.getLabel()),
-         dto.getMinutes(), dto.getActive());
-}</pre>
-<h3>Kod źródłowy</h3>
-<a href="https://github.com/filipmikolajzeglen/fmz-assemblers" target="_blank" rel="noopener noreferrer">fmz-assemblers ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandAssembler.java" target="_blank" rel="noopener noreferrer">ExampleEntityCreateCommandAssembler.java ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandDTO.java" target="_blank" rel="noopener noreferrer">ExampleEntityCreateCommandDTO.java ↗</a></template>
+</div>
+<footer class="sources"><span>Źródła</span><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandAssembler.java" target="_blank" rel="noopener noreferrer">ExampleEntityCreateCommandAssembler.java</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-assemblers" target="_blank" rel="noopener noreferrer">fmz-assemblers</a></footer>
 </section>
 
-<section class="slide " aria-label="Czy warsztat może trwać zero minut?" data-seconds="18" data-group="Dodawanie warsztatu" id="s8">
-<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Dodawanie warsztatu</span><span class="module">fmz-values</span></header>
-<h2>Czy warsztat może trwać zero minut?</h2>
+<section class="slide" data-page="7" data-chapter="Zapis filmu" aria-label="Gdzie sprawdzamy długość filmu?">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Zapis filmu</span><span class="module">fmz-values</span></header>
+<h2>Gdzie sprawdzamy długość filmu?</h2>
 <div class="body">
-<div class="two">
-<div class="copy"><p class="lead">Aplikacja zapisuje czas w osobnym typie. Można go utworzyć tylko z dodatniej liczby minut.</p>
-<p>Taki typ to obiekt wartości. Reguła obowiązuje przy dodawaniu warsztatu, przy edycji i przy odczycie z bazy.</p></div>
-<div class="copy demo">
-<div class="snippet"><small>Poprawny czas</small><pre><em>new</em> ExampleMinutes(45)</pre></div>
-<div class="snippet"><small>Błąd przed zapisem</small><pre><em>new</em> ExampleMinutes(0)</pre></div>
-<p>Próba utworzenia obiektu z zerem kończy się błędem <code>minutes.positive</code>.</p></div></div>
+<div class="codewide">
+<div class="copy">
+<p class="lead">Katalog przyjmuje długość filmu w pełnych minutach. Jeśli autor poda zero, aplikacja odrzuci wpis.</p>
+<p>Typ <code>ExampleMinutes</code> sprawdza tę regułę przy tworzeniu wartości. Dodawanie i edycja korzystają z tego samego sprawdzenia.</p>
+<p class="key">Taki typ nazywamy obiektem wartości. W bazie czas zajmuje jedną kolumnę liczbową.</p>
 </div>
-<template>
-<p>Taki obiekt nazywamy Value Object. To aplikacja określa, co znaczy poprawny czas. FMZ Values dostarcza InvalidValueException, a ScalarCodec i konwerter JPA pozwalają przenosić wartość jako pojedynczą liczbę. Baza danych w przykładzie ma również własny warunek minutes > 0.</p><pre>public record ExampleMinutes(int value) {
-   public ExampleMinutes {
-      if (value &lt;= 0) {
-         throw new InvalidValueException("minutes.positive",
-               "Expected a positive number of minutes");
-      }
-   }
+<div class="copy">
+<div class="snippet">
+<small>Konstruktor ExampleMinutes</small>
+<pre><em>if</em> (value &lt;= 0) {
+   <em>throw</em> <em>new</em> InvalidValueException(
+      <span class="literal">"minutes.positive"</span>,
+      <span class="literal">"Expected a positive number of minutes"</span>);
 }</pre>
-<h3>Kod źródłowy</h3>
-<a href="https://github.com/filipmikolajzeglen/fmz-values" target="_blank" rel="noopener noreferrer">fmz-values ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleMinutes.java" target="_blank" rel="noopener noreferrer">ExampleMinutes.java ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleMinutesConverter.java" target="_blank" rel="noopener noreferrer">ExampleMinutesConverter.java ↗</a></template>
+</div>
+<div class="snippet">
+<small>Dwa wyniki sprawdzenia</small>
+<pre><em>new</em> ExampleMinutes(12)   <span class="comment">// poprawna wartość</span>
+<em>new</em> ExampleMinutes(0)    <span class="comment">// błąd przed zapisem</span></pre>
+</div>
+</div>
+</div>
+</div>
+<footer class="sources"><span>Źródła</span><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleMinutes.java" target="_blank" rel="noopener noreferrer">ExampleMinutes.java</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleMinutesConverter.java" target="_blank" rel="noopener noreferrer">ExampleMinutesConverter.java</a></footer>
 </section>
 
-<section class="slide " aria-label="Co robi wykonawca komendy?" data-seconds="21" data-group="Dodawanie warsztatu" id="s9">
-<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Dodawanie warsztatu</span><span class="module">fmz-cqrs-core   /   fmz-cqrs-persistence</span></header>
-<h2>Co robi wykonawca komendy?</h2>
+<section class="slide" data-page="8" data-chapter="Zapis filmu" aria-label="Jak serwer zapisuje film w katalogu?">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Zapis filmu</span><span class="module">fmz-cqrs-persistence</span></header>
+<h2>Jak serwer zapisuje film w katalogu?</h2>
 <div class="body">
-<div class="codeStory">
-<div class="snippet"><small>ExampleEntityCreateCommandExecutor</small><pre><em>var</em> entity = context.execute(DatabaseCommand.create(command.newEntity()));
+<div class="stack">
+<p class="lead">Executor zapisuje wpis w bazie i zgłasza zdarzenie „Dodano film”. Dzięki temu moduł historii może odnotować zmianę. W wiadomości wystarczy numer filmu.</p>
+<div class="snippet">
+<small>ExampleEntityCreateCommandExecutor.execute</small>
+<pre><em>var</em> entity = context.<em>execute</em>(
+   DatabaseCommand.create(command.newEntity()));
 <em>var</em> id = <em>new</em> ExampleEntityId(entity.getId());
-
-context.execute(EventPublishCommand.of(<em>new</em> ExampleEntityCreatedEvent(id)));</pre><pre class="narrow"><em>var</em> entity = context.execute(
-    DatabaseCommand.create(
-        command.newEntity()));
-<em>var</em> id = <em>new</em> ExampleEntityId(
-    entity.getId());
-
-context.execute(EventPublishCommand.of(
-    <em>new</em> ExampleEntityCreatedEvent(id)));</pre></div>
-<div class="points">
-<div class="idea">
-<h3>Zapisuje warsztat</h3>
-<p>Baza nadaje mu identyfikator. Ten numer pozwala później odnaleźć warsztat.</p></div>
-<div class="idea">
-<h3>Zgłasza zdarzenie</h3>
-<p>„Warsztat powstał” to informacja o tym, co już się wydarzyło. Wystarczy przekazać identyfikator.</p></div></div></div>
+context.<em>execute</em>(EventPublishCommand.<em>of</em>(
+   <em>new</em> ExampleEntityCreatedEvent(id)));</pre>
 </div>
-<template>
-<p>To fragment metody execute. Klasa skupia się na kolejności operacji. Dostęp do bazy i trwałą publikację obsługują kolejne komendy. Zdarzenie ExampleEntityCreatedEvent ma własny typ i wersję. Przykład wykorzystuje lokalne dostarczanie, bez wymogu uruchomienia Kafki.</p><pre>@EventTopic("example-entity.created.v1")
-public record ExampleEntityCreatedEvent(@JsonValue ExampleEntityId id) implements Event</pre>
-<h3>Kod źródłowy</h3>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java" target="_blank" rel="noopener noreferrer">ExampleEntityCreateCommandExecutor.java ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreatedEvent.java" target="_blank" rel="noopener noreferrer">ExampleEntityCreatedEvent.java ↗</a></template>
+<p class="key">Executor wywołuje dwie komendy przez context.execute. Pierwsza zapisuje wpis, druga zleca publikację zdarzenia.</p>
+</div>
+</div>
+<footer class="sources"><span>Źródła</span><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java" target="_blank" rel="noopener noreferrer">ExampleEntityCreateCommandExecutor.java</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreatedEvent.java" target="_blank" rel="noopener noreferrer">ExampleEntityCreatedEvent.java</a></footer>
 </section>
 
-<section class="slide " aria-label="Co się stanie po awarii serwera?" data-seconds="18" data-group="Dodawanie warsztatu" id="s10">
-<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Dodawanie warsztatu</span><span class="module">fmz-cqrs-persistence</span></header>
+<section class="slide tight" data-page="9" data-chapter="Zapis filmu" aria-label="Które dane zobaczy aplikacja autora?">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Zapis filmu</span><span class="module">fmz-assemblers</span></header>
+<h2>Które dane zobaczy aplikacja autora?</h2>
+<div class="body">
+<div class="codewide">
+<div class="copy">
+<p class="lead">Assembler wyniku przygotowuje odpowiedź dla autora. Z obiektu tytułu pobiera sam tekst. Pomija techniczny numer wersji wpisu.</p>
+<p>Ta sama reguła mapowania działa przy dodawaniu filmu i odczycie katalogu.</p>
+<p class="key">Zmiana wewnętrznego modelu nie musi zmieniać formatu odpowiedzi.</p>
+</div>
+<div class="copy">
+<div class="snippet">
+<small>StandardMapper · reguły dla dwóch pól</small>
+<pre>.<em>from</em>(ExampleEntity::getLabel)
+   .<em>sortableAs</em>(<span class="literal">"label"</span>)
+   .<em>nullSafe</em>()
+   .<em>convertWith</em>(ExampleLabel::value)
+   .<em>to</em>(ExampleEntityDTO::setLabel)
+<span class="comment">// pozostałe reguły mapowania</span>
+.ignore(ExampleEntity::getVersion)</pre>
+</div>
+<div class="snippet">
+<small>Przykładowa odpowiedź z numerem filmu</small>
+<pre>{<span class="literal">"id"</span>:17, <span class="literal">"label"</span>:<span class="literal">"Domowa pizza"</span>,
+ <span class="literal">"minutes"</span>:12, <span class="literal">"active"</span>:<em>true</em>}</pre>
+</div>
+</div>
+</div>
+</div>
+<footer class="sources"><span>Źródła</span><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityDTOAssembler.java" target="_blank" rel="noopener noreferrer">ExampleEntityDTOAssembler.java</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-assemblers" target="_blank" rel="noopener noreferrer">fmz-assemblers</a></footer>
+</section>
+
+<section class="slide tight" data-page="10" data-chapter="Odczyt i edycja" aria-label="Lista filmów potrzebuje tylko dwóch pól">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Odczyt i edycja</span><span class="module">fmz-cqrs-persistence</span></header>
+<h2>Lista filmów potrzebuje tylko dwóch pól</h2>
+<div class="body">
+<div class="stack">
+<p class="lead">Widz przegląda aktywne nagrania. Wystarczą mu tytuł i długość filmu. Wybór tylko tych kolumn nazywamy projekcją.</p>
+<div class="two">
+<div class="snippet">
+<small>Zapytanie w Javie</small>
+<pre><em>var</em> query = ExampleEntityQueryDTO.builder()
+   .<em>withActive</em>(Input.<em>of</em>(<em>true</em>))
+   .<em>withColumns</em>(Input.<em>of</em>(List.<em>of</em>(
+      LABEL, MINUTES)))
+   .<em>build</em>();</pre>
+</div>
+<div class="snippet">
+<small>Uproszczone zapytanie do bazy</small>
+<pre><em>SELECT</em> label, minutes
+<em>FROM</em> example_entity
+<em>WHERE</em> active = <em>true</em>
+<em>ORDER BY</em> label</pre>
+</div>
+</div>
+<p class="key">Baza sprawdza status każdego filmu. Dla naszego poradnika zwraca dwa pola, czyli „Domowa pizza” i 12 minut.</p>
+</div>
+</div>
+<footer class="sources"><span>Źródła</span><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java" target="_blank" rel="noopener noreferrer">ExampleEntityUsage.java</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityQuery.java" target="_blank" rel="noopener noreferrer">ExampleEntityQuery.java</a></footer>
+</section>
+
+<section class="slide" data-page="11" data-chapter="Odczyt i edycja" aria-label="Skąd baza wie, które pola odczytać?">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Odczyt i edycja</span><span class="module">fmz-cqrs-persistence</span></header>
+<h2>Skąd baza wie, które pola odczytać?</h2>
+<div class="body">
+<div class="codewide">
+<div class="copy">
+<p class="lead">Assembler zamienia nazwy kolumn na metody odczytu pól wpisu. Zapytanie przekazuje je do metody <code>columns</code>.</p>
+<p>Jeśli aplikacja nie poda kolumn, biblioteka pobierze cały wpis. Dzięki temu lista i widok szczegółów korzystają z jednego zapytania.</p>
+<p class="key">W zapytaniu widać też filtr aktywności i sortowanie według tytułu.</p>
+</div>
+<div class="snippet">
+<small>ExampleEntityQuery · fragment metody perform</small>
+<pre><em>var</em> query = DatabaseQuery
+   .builder(ExampleEntity.class)
+   .<em>optionally</em>().<em>columns</em>(columns)
+   .property(ExampleEntity::getActive)
+      .<em>optionally</em>().<em>equalTo</em>(active)
+   .<em>orderBy</em>(ExampleEntity::getLabel,
+      Order.Direction.ASC)
+   .<em>build</em>();
+
+<em>return</em> context.<em>perform</em>(query, resultStrategy);</pre>
+</div>
+</div>
+</div>
+<footer class="sources"><span>Źródła</span><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityQuery.java" target="_blank" rel="noopener noreferrer">ExampleEntityQuery.java</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityQueryAssembler.java" target="_blank" rel="noopener noreferrer">ExampleEntityQueryAssembler.java</a></footer>
+</section>
+
+<section class="slide" data-page="12" data-chapter="Odczyt i edycja" aria-label="Jak wrócić na poprzednią stronę?">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Odczyt i edycja</span><span class="module">fmz-cqrs-core   /   fmz-cqrs-persistence</span></header>
+<h2>Jak wrócić na poprzednią stronę?</h2>
+<div class="body">
+<div class="pair">
+<div class="copy">
+<p class="lead">Widz jest na trzeciej stronie katalogu. Każda strona zawiera do 20 filmów.</p>
+<div class="snippet">
+<small>Bieżąca strona</small>
+<pre><em>var</em> page = dispatcher.<em>perform</em>(query,
+   ResultStrategy.<em>cursor</em>(20, token));</pre>
+</div>
+<div class="snippet">
+<small>Powrót na stronę drugą</small>
+<pre><em>var</em> back = page.getPreviousCursor();
+<em>var</em> previous = dispatcher.<em>perform</em>(query,
+   ResultStrategy.<em>cursor</em>(20, back));</pre>
+</div>
+<p class="key">Kursor wskazuje miejsce w wynikach. Przy powrocie zachowujemy te same filtry i kolejność.</p>
+</div>
+<figure>
+<svg class="art" role="img" aria-label="Powrót do poprzedniej strony i pobranie kolejnej" viewBox="0 0 600 420">
+<title>Powrót do poprzedniej strony i pobranie kolejnej</title><rect x="1" y="1" width="598" height="418" fill="url(#grid)"/>
+<g transform="translate(84 200)" >
+<path d="M-40 -58H40V58H-40Z" fill="var(--plate)" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<text x="0" y="12" fill="var(--ink)" text-anchor="middle" font-size="36" font-weight="600">1</text></g>
+<g transform="translate(192 200)" >
+<path d="M-40 -58H40V58H-40Z" fill="var(--plate)" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<text x="0" y="12" fill="var(--ink)" text-anchor="middle" font-size="36" font-weight="600">2</text></g>
+<g transform="translate(300 200)" >
+<path d="M-40 -58H40V58H-40Z" fill="var(--a)" stroke="var(--a)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<text x="0" y="12" fill="var(--bg)" text-anchor="middle" font-size="36" font-weight="600">3</text></g>
+<g transform="translate(408 200)" >
+<path d="M-40 -58H40V58H-40Z" fill="var(--plate)" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<text x="0" y="12" fill="var(--ink)" text-anchor="middle" font-size="36" font-weight="600">4</text></g>
+<g transform="translate(516 200)" >
+<path d="M-40 -58H40V58H-40Z" fill="var(--plate)" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<text x="0" y="12" fill="var(--ink)" text-anchor="middle" font-size="36" font-weight="600">5</text></g>
+<path d="M300 127V92H408V127" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M300 127V92H408V127" fill="none" stroke="var(--a)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:0s"/>
+<path d="M300 273V308H192V273" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M300 273V308H192V273" fill="none" stroke="var(--b)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:-1s"/>
+<path d="M398 117L408 127 418 117" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M182 283L192 273 202 283" fill="none" stroke="var(--b)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" />
+<text x="355" y="51" fill="var(--a)" text-anchor="middle" font-size="24" font-weight="600">Następna</text>
+<text x="245" y="367" fill="var(--b)" text-anchor="middle" font-size="24" font-weight="600">Poprzednia</text>
+</svg></figure>
+</div>
+</div>
+<footer class="sources"><span>Źródła</span><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java" target="_blank" rel="noopener noreferrer">ExampleEntityUsage.java</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-persistence" target="_blank" rel="noopener noreferrer">fmz-cqrs-persistence</a></footer>
+</section>
+
+<section class="slide" data-page="13" data-chapter="Odczyt i edycja" aria-label="Zmiana tytułu nie powinna usuwać opisu">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Odczyt i edycja</span><span class="module">fmz-values</span></header>
+<h2>Zmiana tytułu nie powinna usuwać opisu</h2>
+<div class="body">
+<div class="stack">
+<p class="lead">Autor poprawia tytuł filmu. Typ Input pozwala odróżnić pominięcie pola opisu od świadomej decyzji o jego usunięciu.</p>
+<table class="changes">
+<thead><tr><th>Intencja autora</th><th>Wartość w kodzie</th><th>Skutek</th></tr></thead>
+<tbody><tr><th scope="row">Pomija opis</th><td><code>Input.omitted()</code></td><td>Opis bez zmian</td></tr>
+<tr><th scope="row">Podaje opis</th><td><code>Input.of("Przepis")</code></td><td>Nowy opis „Przepis”</td></tr>
+<tr><th scope="row">Usuwa opis</th><td><code>Input.of(null)</code></td><td>Brak opisu</td></tr></tbody></table>
+<p class="key">Przy dodawaniu filmu <code>Choice.useDefault()</code> pozwala zostawić decyzję aplikacji. Jeśli autor pominie status, film będzie aktywny.</p>
+</div>
+</div>
+<footer class="sources"><span>Źródła</span><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityUpdateCommand.java" target="_blank" rel="noopener noreferrer">ExampleEntityUpdateCommand.java</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommand.java" target="_blank" rel="noopener noreferrer">ExampleEntityCreateCommand.java</a></footer>
+</section>
+
+<section class="slide" data-page="14" data-chapter="Dostęp do katalogu" aria-label="Kto może dodać film do katalogu?">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Dostęp do katalogu</span><span class="module">fmz-security</span></header>
+<h2>Kto może dodać film do katalogu?</h2>
+<div class="body">
+<div class="pair">
+<div class="copy">
+<p class="lead">Z katalogiem mogą łączyć się różne programy. REST i gRPC to dwa sposoby wywołania tej samej operacji na serwerze.</p>
+<p>Każdy program podaje identyfikator klienta i tajny token. FMZ sprawdza ich zgodność, a następnie uprawnienia do konkretnej operacji i trasy.</p>
+<p class="key">Aplikacji widza wystarczy prawo do pobrania listy. Zapis filmu można udostępnić wyłącznie aplikacji autora.</p>
+</div>
+<figure>
+<svg class="art" role="img" aria-label="Dwa protokoły prowadzą do jednej operacji" viewBox="0 0 600 420">
+<title>Dwa protokoły prowadzą do jednej operacji</title><rect x="1" y="1" width="598" height="418" fill="url(#grid)"/>
+<path d="M94 111H204L284 209H487" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M94 111H204L284 209H487" fill="none" stroke="var(--a)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:0s"/>
+<path d="M94 307H204L284 209H487" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M94 307H204L284 209H487" fill="none" stroke="var(--b)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:-1.6s"/>
+<g transform="translate(94 111)" >
+<path d="M-28 -35H9L28 -16V35H-28Z" fill="var(--plate)" stroke="var(--ink)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M9 -35V-16H28" fill="var(--b)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-17 -6H15M-17 6H15M-17 18H4" fill="none" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" /></g>
+<g transform="translate(94 307)" >
+<path d="M0 -43L46 -20 0 3 -46 -20Z" fill="var(--a)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-46 -20L0 3V43L-46 20Z" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M46 -20L0 3V43L46 20Z" fill="var(--b)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /></g>
+<circle cx="284" cy="209" r="9" fill="var(--a)" stroke="var(--a)" stroke-width="2"/>
+<text x="94" y="47" fill="var(--b)" text-anchor="middle" font-size="24" font-weight="600">REST</text>
+<text x="94" y="391" fill="var(--b)" text-anchor="middle" font-size="24" font-weight="600">gRPC</text>
+<g transform="translate(477 209)" >
+<circle cx="0" cy="0" r="75" fill="var(--plate)" stroke="var(--a)" stroke-width="2"/>
+<path d="M0 -43L46 -20 0 3 -46 -20Z" fill="var(--a)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-46 -20L0 3V43L-46 20Z" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M46 -20L0 3V43L46 20Z" fill="var(--b)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /></g>
+<text x="477" y="326" fill="var(--ink)" text-anchor="middle" font-size="26" font-weight="600">Dodaj film</text>
+<text x="477" y="105" fill="var(--a)" text-anchor="middle" font-size="24" font-weight="600">FMZ</text>
+</svg></figure>
+</div>
+</div>
+<footer class="sources"><span>Źródła</span><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityApi.java" target="_blank" rel="noopener noreferrer">ExampleEntityApi.java</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-security" target="_blank" rel="noopener noreferrer">fmz-security</a></footer>
+</section>
+
+<section class="slide" data-page="15" data-chapter="Dostęp do katalogu" aria-label="Dwie drogi do tej samej komendy">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Dostęp do katalogu</span><span class="module">fmz-assemblers   /   fmz-security</span></header>
+<h2>Dwie drogi do tej samej komendy</h2>
+<div class="body">
+<div class="codewide">
+<div class="copy">
+<p class="lead">Panel autora wysyła żądanie przez REST. Program partnera może użyć gRPC. Serwer rozpoznaje oba wywołania jako dodanie filmu.</p>
+<p>Adnotacja <code>@ApiOperation</code> na assemblerze łączy nazwy metod z komendą po stronie serwera.</p>
+<p class="key">Możemy przyznać dostęp do jednej operacji, całej grupy albo konkretnej trasy.</p>
+</div>
+<div class="snippet">
+<small>ExampleEntityCreateCommandAssembler</small>
+<pre>@ApiOperation(
+   value = <span class="literal">"example-entity.create"</span>,
+   groups = <span class="literal">"example-entity.manage"</span>,
+   target = ExampleEntityCreateCommand.class,
+   rest = <span class="literal">"POST /entities"</span>,
+   grpc = <span class="literal">"/example.v1.Entities/Create"</span>
+)</pre>
+</div>
+</div>
+</div>
+<footer class="sources"><span>Źródła</span><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandAssembler.java" target="_blank" rel="noopener noreferrer">ExampleEntityCreateCommandAssembler.java</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-security" target="_blank" rel="noopener noreferrer">fmz-security</a></footer>
+</section>
+
+<section class="slide tight" data-page="16" data-chapter="Dostęp do katalogu" aria-label="Ten sam klient, dwie decyzje o dostępie">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Dostęp do katalogu</span><span class="module">fmz-security   /   fmz-security-vault</span></header>
+<h2>Ten sam klient, dwie decyzje o dostępie</h2>
+<div class="body">
+<div class="stack">
+<p class="lead">Partner A może dodawać filmy tylko przez REST. Co się stanie, gdy jego program użyje tego samego poprawnego tokenu w obu kanałach?</p>
+<div class="codewide">
+<div class="copy">
+<div class="idea">
+<h3>REST · POST /entities</h3>
+<p>Serwer przyjmuje dane i zwraca <code>201 Created</code>.</p>
+</div>
+<div class="idea">
+<h3>gRPC · Create</h3>
+<p>Serwer odrzuca żądanie. Nie powstaje drugi wpis.</p>
+</div>
+</div>
+<div class="snippet">
+<small>Fragment clients.yml</small>
+<pre>clients:
+  partner-a:
+    token-ref: <span class="literal">"vault:kv/data/fmz/clients/partner-a#token"</span>
+    operations: [example-entity.create]
+    rest: [<span class="literal">"POST /entities"</span>]</pre>
+</div>
+</div>
+<p class="key">Plik zawiera adres sekretu w magazynie Vault. Po odświeżeniu konfiguracji serwer akceptuje nowy token bez restartu.</p>
+</div>
+</div>
+<footer class="sources"><span>Źródła</span><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/clients.yml" target="_blank" rel="noopener noreferrer">clients.yml</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-security-vault" target="_blank" rel="noopener noreferrer">fmz-security-vault</a></footer>
+</section>
+
+<section class="slide" data-page="17" data-chapter="Dostęp do katalogu" aria-label="Partner chce przejść na gRPC">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Dostęp do katalogu</span><span class="module">fmz-security</span></header>
+<h2>Partner chce przejść na gRPC</h2>
+<div class="body">
+<div class="stack">
+<p class="lead">W teście zmieniamy jedną regułę i odświeżamy uprawnienia. Kod dodawania filmu pozostaje ten sam.</p>
+<div class="two equal">
+<div class="copy">
+<div class="snippet">
+<small>Przed zmianą</small>
+<pre>rest: [<span class="literal">"POST /entities"</span>]</pre>
+</div>
+<p>Partner może dodawać przez REST. Próba przez gRPC kończy się odmową.</p>
+</div>
+<div class="copy">
+<div class="snippet">
+<small>Po zastąpieniu pola rest</small>
+<pre>grpc: [<span class="literal">"/example.v1.Entities/Create"</span>]</pre>
+</div>
+<p>Teraz działa gRPC. Serwer odrzuca tę samą próbę przez REST.</p>
+</div>
+</div>
+<p class="key">Test wysyła prawdziwe żądania do obu serwerów i sprawdza zapis w bazie.<br><code>mvn test -Dtest=NetworkAuthorizationTest</code></p>
+</div>
+</div>
+<footer class="sources"><span>Źródła</span><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/test/java/com/filipmikolajzeglen/example/NetworkAuthorizationTest.java" target="_blank" rel="noopener noreferrer">NetworkAuthorizationTest.java</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/clients.yml" target="_blank" rel="noopener noreferrer">clients.yml</a></footer>
+</section>
+
+<section class="slide" data-page="18" data-chapter="Niezawodność" aria-label="Co się stanie po awarii serwera?">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Niezawodność</span><span class="module">fmz-cqrs-persistence</span></header>
 <h2>Co się stanie po awarii serwera?</h2>
 <div class="body">
 <div class="pair">
-<div class="copy"><p class="lead">Warsztat i wiadomość o jego utworzeniu trafiają do bazy w jednej transakcji.</p>
-<p>Baza zatwierdza oba zapisy razem albo wycofuje oba. Wiadomość czeka na wysyłkę w tabeli Outbox.</p><p class="key">Po ponownym uruchomieniu serwer wciąż wie, którą wiadomość ma dostarczyć.</p></div>
+<div class="copy">
+<p class="lead">Serwer zapisał „Domową pizzę”, ale przestał działać przed wysłaniem wiadomości do modułu historii. Czy ślad po dodaniu filmu zniknie?</p>
+<p>FMZ zapisuje film i wiadomość do wysłania w jednej transakcji. Baza zatwierdza oba wpisy razem albo wycofuje oba.</p>
+<p class="key">Po restarcie wiadomość nadal czeka w tabeli Outbox. Nadawca ponawia wysyłkę.</p>
+</div>
 <figure>
-<svg class="art" role="img" aria-label="Warsztat i zdarzenie trafiają do bazy razem" viewBox="0 0 600 420">
-<title>Warsztat i zdarzenie trafiają do bazy razem</title><rect x="1" y="1" width="598" height="418" fill="url(#grid)"/>
+<svg class="art" role="img" aria-label="Wpis i zdarzenie trafiają do bazy razem" viewBox="0 0 600 420">
+<title>Wpis i zdarzenie trafiają do bazy razem</title><rect x="1" y="1" width="598" height="418" fill="url(#grid)"/>
 <g transform="translate(300 204)" >
 <circle cx="0" cy="0" r="178" fill="none" stroke="var(--line)" stroke-width="2"/>
 <circle cx="0" cy="0" r="145" fill="var(--plate)" stroke="var(--a)" stroke-width="2"/>
@@ -833,50 +1037,23 @@ public record ExampleEntityCreatedEvent(@JsonValue ExampleEntityId id) implement
 <path d="M478 204H565" fill="none" stroke="var(--a)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:-2s"/>
 <circle cx="35" cy="204" r="7" fill="var(--b)" stroke="var(--b)" stroke-width="1"/>
 <circle cx="565" cy="204" r="7" fill="var(--b)" stroke="var(--b)" stroke-width="1"/>
-</svg></figure></div>
+</svg></figure>
 </div>
-<template>
-<p>Outbox oddziela zapis od dostarczenia. Nadawca ponawia nieudaną wysyłkę. Jeśli wystarczy jednorazowa akcja w działającym procesie, context.afterCommit uruchomi ją po zatwierdzeniu. Taka akcja nie zapewnia trwałego ponowienia po awarii.</p><pre>context.afterCommit(action);</pre>
-<h3>Kod źródłowy</h3>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-persistence" target="_blank" rel="noopener noreferrer">fmz-cqrs-persistence ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java" target="_blank" rel="noopener noreferrer">ExampleEntityCreateCommandExecutor.java ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityOutboxSender.java" target="_blank" rel="noopener noreferrer">ExampleEntityOutboxSender.java ↗</a></template>
+</div>
+<footer class="sources"><span>Źródła</span><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java" target="_blank" rel="noopener noreferrer">ExampleEntityCreateCommandExecutor.java</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-persistence" target="_blank" rel="noopener noreferrer">fmz-cqrs-persistence</a></footer>
 </section>
 
-<section class="slide " aria-label="Co otrzyma organizatorka?" data-seconds="18" data-group="Dodawanie warsztatu" id="s11">
-<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Dodawanie warsztatu</span><span class="module">fmz-assemblers</span></header>
-<h2>Co otrzyma organizatorka?</h2>
-<div class="body">
-<div class="two">
-<div class="copy"><p class="lead">Po udanym zapisie aplikacja dostaje potwierdzenie i numer warsztatu.</p>
-<p>Assembler wybiera publiczne pola. Numer wersji rekordu pozostaje wewnątrz serwera.</p><p class="key">Pracownia może zmienić sposób przechowywania danych bez zmiany formularza.</p></div>
-<div class="snippet"><small>Przykładowa odpowiedź REST · 201 Created</small><pre>{
-  "id": 17,
-  "label": "Portret",
-  "minutes": 45,
-  "active": <em>true</em>
-}</pre></div></div>
-</div>
-<template>
-<p>StandardMapper opisuje, skąd pochodzi każde pole i dokąd trafia. Numer 17 jest przykładowy. Pole active ma wartość true, gdy klient pozostawia decyzję komendzie. W tym przykładzie assembler wyniku działa jeszcze wewnątrz transakcji. Błąd mapowania wycofa również zapis do Outboxa.</p><pre>.from(ExampleEntity::getLabel)
-   .sortableAs("label")
-   .nullSafe()
-   .convertWith(ExampleLabel::value)
-   .to(ExampleEntityDTO::setLabel)
-.ignore(ExampleEntity::getVersion)</pre>
-<h3>Kod źródłowy</h3>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityDTOAssembler.java" target="_blank" rel="noopener noreferrer">ExampleEntityDTOAssembler.java ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityDTO.java" target="_blank" rel="noopener noreferrer">ExampleEntityDTO.java ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-assemblers" target="_blank" rel="noopener noreferrer">fmz-assemblers ↗</a></template>
-</section>
-
-<section class="slide " aria-label="Dwie dostawy, jeden wpis w historii" data-seconds="20" data-group="Historia zmian" id="s12">
-<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Historia zmian</span><span class="module">fmz-cqrs-persistence</span></header>
+<section class="slide" data-page="19" data-chapter="Niezawodność" aria-label="Dwie dostawy, jeden wpis w historii">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Niezawodność</span><span class="module">fmz-cqrs-persistence</span></header>
 <h2>Dwie dostawy, jeden wpis w historii</h2>
 <div class="body">
 <div class="pair">
-<div class="copy"><p class="lead">Moduł historii zapisał utworzenie warsztatu, ale potwierdzenie odbioru zaginęło. Nadawca wysyła wiadomość ponownie.</p>
-<p>Inbox to rejestr odebranych wiadomości. Po identyfikatorze rozpoznaje, że ten odbiorca już przetworzył wiadomość.</p><p class="key">W historii „Portretu” nadal widnieje jeden wpis.</p></div>
+<div class="copy">
+<p class="lead">Odbiorca zapisał informację o dodaniu filmu, ale potwierdzenie zaginęło. Nadawca wysyła tę samą wiadomość drugi raz.</p>
+<p>Inbox zapamiętuje identyfikator wiadomości i odbiorcy w tej samej transakcji co wpis w historii.</p>
+<p class="key">Po ponownej dostawie odbiorca rozpoznaje duplikat. W historii filmu pozostaje jeden wpis.</p>
+</div>
 <figure>
 <svg class="art" role="img" aria-label="Jedno ID wiadomości, dwie dostawy i jeden wpis" viewBox="0 0 600 420">
 <title>Jedno ID wiadomości, dwie dostawy i jeden wpis</title><rect x="1" y="1" width="598" height="418" fill="url(#grid)"/>
@@ -913,23 +1090,30 @@ public record ExampleEntityCreatedEvent(@JsonValue ExampleEntityId id) implement
 <text x="300" y="70" fill="var(--b)" text-anchor="middle" font-size="25" font-weight="600">Ta sama wiadomość</text>
 <text x="300" y="120" fill="var(--muted)" text-anchor="middle" font-size="21" font-weight="600">ID  7f12</text>
 <text x="300" y="382" fill="var(--a)" text-anchor="middle" font-size="28" font-weight="600">2 dostawy  /  1 wpis</text>
-</svg></figure></div>
+</svg></figure>
 </div>
-<template>
-<p>Idempotencja oznacza tutaj, że kolejna dostawa nie powtarza zapisu. Inbox zapisuje identyfikator odbiorcy i ID wiadomości w tej samej transakcji co wpis dziennika. Gwarancja nie obejmuje zewnętrznych efektów, np. wysłania e-maila, ani dwóch osobnych komend klienta. ID na diagramie jest skrótem.</p>
-<h3>Kod źródłowy</h3>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityLogCreationCommandExecutor.java" target="_blank" rel="noopener noreferrer">ExampleEntityLogCreationCommandExecutor.java ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityEventSubscriber.java" target="_blank" rel="noopener noreferrer">ExampleEntityEventSubscriber.java ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-persistence" target="_blank" rel="noopener noreferrer">fmz-cqrs-persistence ↗</a></template>
+</div>
+<footer class="sources"><span>Źródła</span><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityLogCreationCommandExecutor.java" target="_blank" rel="noopener noreferrer">ExampleEntityLogCreationCommandExecutor.java</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-persistence" target="_blank" rel="noopener noreferrer">fmz-cqrs-persistence</a></footer>
 </section>
 
-<section class="slide " aria-label="Jak odnaleźć tę operację w logach?" data-seconds="20" data-group="Historia zmian" id="s13">
-<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Historia zmian</span><span class="module">fmz-cqrs-core   /   fmz-cqrs-persistence</span></header>
-<h2>Jak odnaleźć tę operację w logach?</h2>
+<section class="slide" data-page="20" data-chapter="Niezawodność" aria-label="Jak prześledzić jedno żądanie w logach?">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Niezawodność</span><span class="module">fmz-cqrs-core</span></header>
+<h2>Jak prześledzić jedno żądanie w logach?</h2>
 <div class="body">
 <div class="pair">
-<div class="copy"><p class="lead">Serwis może oznaczyć wszystkie kroki dodawania warsztatu tym samym numerem, na przykład c934.</p>
-<p>ExecutionContext przenosi go między krokami. Wybrane dane trafiają do wiadomości i wracają u odbiorcy.</p><p class="key">Gdy organizatorka zgłosi problem, zespół wyszuka c934 w dzienniku aplikacji i prześledzi operację.</p></div>
+<div class="copy">
+<p class="lead">ExecutionContext przenosi identyfikator operacji. Dzięki MDC aplikacja może dopisać go do logów.</p>
+<div class="snippet">
+<small>Dołączenie identyfikatora do komendy</small>
+<pre><em>var</em> execution = ExecutionContext.empty()
+   .with(CORRELATION_ID, requestId);
+
+dispatcher.withContext(execution)
+   .<em>execute</em>(command);</pre>
+</div>
+<p class="key">Outbox i Inbox zachowują ten identyfikator. Po nim zespół odnajdzie w logach dodanie filmu i wpis w historii.</p>
+</div>
 <figure>
 <svg class="art" role="img" aria-label="Identyfikator c934 łączy żądanie z jego skutkami" viewBox="0 0 600 420">
 <title>Identyfikator c934 łączy żądanie z jego skutkami</title><rect x="1" y="1" width="598" height="418" fill="url(#grid)"/>
@@ -964,152 +1148,30 @@ public record ExampleEntityCreatedEvent(@JsonValue ExampleEntityId id) implement
 <path d="M-42 -28L0 5 42 -28M-42 28L-7 0M42 28L7 0" fill="none" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" /></g>
 <text x="516" y="109" fill="var(--muted)" text-anchor="middle" font-size="23" font-weight="600">Odbiorca</text>
 <text x="516" y="323" fill="var(--a)" text-anchor="middle" font-size="28" font-weight="600">c934</text>
-</svg></figure></div>
+</svg></figure>
 </div>
-<template>
-<p>Aplikacja musi ustawić identyfikator. To przykład wywołania wewnętrznego, a nie automatyczne zachowanie HTTP. MDC udostępnia wybrane pola logowaniu. Outbox zapisuje dozwolone metadane. Adapter Kafki może przekazać je w nagłówkach. Jedna operacja może wysłać kilka różnych wiadomości z tym samym correlationId.</p><pre>var execution = ExecutionContext.empty()
-      .with(ExampleEntityContext.CORRELATION_ID, requestId);
-return dispatcher.withContext(execution).execute(command);</pre>
-<h3>Kod źródłowy</h3>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleConfiguration.java" target="_blank" rel="noopener noreferrer">ExampleConfiguration.java ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java" target="_blank" rel="noopener noreferrer">ExampleEntityUsage.java ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityContext.java" target="_blank" rel="noopener noreferrer">ExampleEntityContext.java ↗</a></template>
+</div>
+<footer class="sources"><span>Źródła</span><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java" target="_blank" rel="noopener noreferrer">ExampleEntityUsage.java</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleConfiguration.java" target="_blank" rel="noopener noreferrer">ExampleConfiguration.java</a></footer>
 </section>
 
-<section class="slide " aria-label="Katalog potrzebuje tylko dwóch pól" data-seconds="19" data-group="Odczyt i edycja" id="s14">
-<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Odczyt i edycja</span><span class="module">fmz-cqrs-persistence</span></header>
-<h2>Katalog potrzebuje tylko dwóch pól</h2>
-<div class="body">
-<div class="stack"><p class="lead">Czytelnik otwiera listę aktywnych warsztatów. Wystarczą nazwa i czas trwania. Taki wybór kolumn nazywamy projekcją.</p>
-<div class="two compact">
-<div class="snippet"><small>Zapytanie do bazy w uproszczeniu</small><pre><em>SELECT</em> label, minutes
-<em>FROM</em> example_entity
-<em>WHERE</em> active = <em>true</em>
-<em>ORDER BY</em> label</pre></div>
-<table class="projection"><thead>
-<tr><th>Nazwa</th><th>Czas</th></tr></thead><tbody>
-<tr><th scope="row">Portret</th><td>45 min</td></tr>
-<tr><th scope="row">Światło</th><td>60 min</td></tr></tbody></table></div><p class="key">Baza sprawdza status warsztatu, ale zwraca tylko nazwę i czas. Pominięcie wyboru kolumn pozwala odczytać cały rekord.</p></div>
-</div>
-<template>
-<p>To projekcja. Assembler zamienia publiczne nazwy kolumn na metody odczytu pól encji. Gdy klient pomija columns, zapytanie może odczytać całą encję. Poniższy fragment pomija dodatkowe filtry po ID i czasie trwania. Częściowego wyniku nie należy używać do aktualizacji.</p><pre>GET /entities?active=true&amp;columns=LABEL,MINUTES
-
-var query = DatabaseQuery.builder(ExampleEntity.class)
-      .optionally().columns(columns)
-      .property(ExampleEntity::getActive).optionally().equalTo(active)
-      .orderBy(ExampleEntity::getLabel, Order.Direction.ASC)
-      .build();
-return context.perform(query, resultStrategy);</pre>
-<h3>Kod źródłowy</h3>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityQuery.java" target="_blank" rel="noopener noreferrer">ExampleEntityQuery.java ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityQueryAssembler.java" target="_blank" rel="noopener noreferrer">ExampleEntityQueryAssembler.java ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/test/java/com/filipmikolajzeglen/example/NetworkAuthorizationTest.java" target="_blank" rel="noopener noreferrer">NetworkAuthorizationTest.java ↗</a></template>
-</section>
-
-<section class="slide " aria-label="Jedno zapytanie obsługuje listę i strony" data-seconds="18" data-group="Odczyt i edycja" id="s15">
-<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Odczyt i edycja</span><span class="module">fmz-cqrs-core   /   fmz-cqrs-persistence</span></header>
-<h2>Jedno zapytanie obsługuje listę i strony</h2>
+<section class="slide" data-page="21" data-chapter="Budowa aplikacji" aria-label="Co łączy klasy w działającą aplikację?">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Budowa aplikacji</span><span class="module">fmz-cqrs-spring   /   fmz-cqrs-micronaut</span></header>
+<h2>Co łączy klasy w działającą aplikację?</h2>
 <div class="body">
 <div class="pair">
-<div class="copy"><p class="lead">Katalog rośnie. Aplikacja może pobierać po 20 warsztatów na stronę.</p>
-<p>Kursor zapamiętuje miejsce w kolejności wyników. Dzięki niemu można przejść dalej lub wrócić.</p><p class="key">Filtr aktywnych warsztatów zostaje ten sam. Zmienia się sposób odbioru wyników.</p></div>
-<figure>
-<svg class="art" role="img" aria-label="Powrót do poprzedniej strony i pobranie kolejnej" viewBox="0 0 600 420">
-<title>Powrót do poprzedniej strony i pobranie kolejnej</title><rect x="1" y="1" width="598" height="418" fill="url(#grid)"/>
-<g transform="translate(84 200)" >
-<path d="M-40 -58H40V58H-40Z" fill="var(--plate)" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
-<text x="0" y="12" fill="var(--ink)" text-anchor="middle" font-size="36" font-weight="600">1</text></g>
-<g transform="translate(192 200)" >
-<path d="M-40 -58H40V58H-40Z" fill="var(--plate)" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
-<text x="0" y="12" fill="var(--ink)" text-anchor="middle" font-size="36" font-weight="600">2</text></g>
-<g transform="translate(300 200)" >
-<path d="M-40 -58H40V58H-40Z" fill="var(--a)" stroke="var(--a)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
-<text x="0" y="12" fill="var(--bg)" text-anchor="middle" font-size="36" font-weight="600">3</text></g>
-<g transform="translate(408 200)" >
-<path d="M-40 -58H40V58H-40Z" fill="var(--plate)" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
-<text x="0" y="12" fill="var(--ink)" text-anchor="middle" font-size="36" font-weight="600">4</text></g>
-<g transform="translate(516 200)" >
-<path d="M-40 -58H40V58H-40Z" fill="var(--plate)" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
-<text x="0" y="12" fill="var(--ink)" text-anchor="middle" font-size="36" font-weight="600">5</text></g>
-<path d="M300 127V92H408V127" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
-<path d="M300 127V92H408V127" fill="none" stroke="var(--a)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:0s"/>
-<path d="M300 273V308H192V273" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
-<path d="M300 273V308H192V273" fill="none" stroke="var(--b)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:-1s"/>
-<path d="M398 117L408 127 418 117" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" />
-<path d="M182 283L192 273 202 283" fill="none" stroke="var(--b)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" />
-<text x="355" y="51" fill="var(--a)" text-anchor="middle" font-size="24" font-weight="600">Następna</text>
-<text x="245" y="367" fill="var(--b)" text-anchor="middle" font-size="24" font-weight="600">Poprzednia</text>
-</svg></figure></div>
+<div class="copy">
+<p class="lead">Spring i Micronaut to dwa środowiska do budowy aplikacji w Javie. Wybieramy adapter FMZ pasujący do naszego projektu.</p>
+<p>Adapter łączy klasy z dispatcherem. Może też dołączyć sprawdzanie danych i obsługę transakcji.</p>
+<div class="snippet">
+<small>Fragment konfiguracji przykładu w Springu</small>
+<pre>@Configuration
+@EnableCqrs
+public class ExampleConfiguration {
+   <span class="comment">// ustawienia aplikacji</span>
+}</pre>
 </div>
-<template>
-<p>ResultStrategy określa kształt wyniku. Kod pokazuje wewnętrzny dispatcher. Przykładowy GET zwraca listę. Paginację demonstruje ExampleEntityUsage. Przy kontynuacji zachowaj te same filtry i kolejność. Kursor nie zamraża danych i nie przyznaje uprawnień.</p><pre>dispatcher.perform(query, ResultStrategy.all());
-
-dispatcher.perform(query, ResultStrategy.cursor(20));
-dispatcher.perform(query, ResultStrategy.cursor(20, nextToken));
-dispatcher.perform(query, ResultStrategy.cursor(20, previousToken));</pre>
-<h3>Kod źródłowy</h3>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java" target="_blank" rel="noopener noreferrer">ExampleEntityUsage.java ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-core" target="_blank" rel="noopener noreferrer">fmz-cqrs-core ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-persistence" target="_blank" rel="noopener noreferrer">fmz-cqrs-persistence ↗</a></template>
-</section>
-
-<section class="slide " aria-label="Pominięcie opisu nie powinno go usuwać" data-seconds="23" data-group="Odczyt i edycja" id="s16">
-<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Odczyt i edycja</span><span class="module">fmz-values</span></header>
-<h2>Pominięcie opisu nie powinno go usuwać</h2>
-<div class="body">
-<div class="stack"><p class="lead">Redaktorka zmienia czas warsztatu. Co zrobić z opisem, który pominęła? Typ Input pozwala odróżnić trzy intencje.</p>
-<table class=""><thead>
-<tr><th>Czynność</th><th>W kodzie</th><th>Opis po zmianie</th></tr></thead><tbody>
-<tr><th scope="row">Pomija opis</th><td><code>Input.omitted()</code></td><td>Bez zmian</td></tr>
-<tr><th scope="row">Podaje opis</th><td><code>Input.of("Sala")</code></td><td>„Sala”</td></tr>
-<tr><th scope="row">Czyści pole</th><td><code>Input.of(null)</code></td><td>Zostaje usunięty</td></tr></tbody></table><p class="key">Przy tworzeniu warsztatu Choice pozwala zdać się na ustawienie domyślne. Jeśli organizatorka pominie status, warsztat będzie aktywny.</p></div>
 </div>
-<template>
-<p>Input wyraża obecność wartości przy edycji albo filtrowaniu. Choice pozwala pozostawić wybór wartości domyślnej odbiorcy. Kontrakt PATCH wymaga opakowania value, także przy jawnym usunięciu opisu.</p><pre>PATCH /entities/17
-
-{}
-{"description":{"value":"Sala"}}
-{"description":{"value":null}}
-
-// Tworzenie
-Choice.useDefault()
-Choice.of(false)</pre>
-<h3>Kod źródłowy</h3>
-<a href="https://github.com/filipmikolajzeglen/fmz-values" target="_blank" rel="noopener noreferrer">fmz-values ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityUpdateCommand.java" target="_blank" rel="noopener noreferrer">ExampleEntityUpdateCommand.java ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommand.java" target="_blank" rel="noopener noreferrer">ExampleEntityCreateCommand.java ↗</a></template>
-</section>
-
-<section class="slide " aria-label="Którą klasę trzeba zmienić?" data-seconds="21" data-group="Organizacja kodu" id="s17">
-<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Organizacja kodu</span><span class="module">fmz-cqrs-example</span></header>
-<h2>Którą klasę trzeba zmienić?</h2>
-<div class="body">
-<div class="stack"><p class="lead">W projekcie warsztat nosi techniczną nazwę ExampleEntity. Końcówka nazwy klasy podpowiada, co można w niej zmienić.</p>
-<table class="directory"><thead>
-<tr><th>Zadanie</th><th>Klasa w projekcie</th></tr></thead><tbody>
-<tr><th scope="row">Przetłumaczyć formularz</th><td><code>ExampleEntityCreateCommandAssembler</code></td></tr>
-<tr><th scope="row">Zmienić przebieg zapisu</th><td><code>ExampleEntityCreateCommandExecutor</code></td></tr>
-<tr><th scope="row">Dodać filtr do katalogu</th><td><code>ExampleEntityQuery</code></td></tr>
-<tr><th scope="row">Zmienić publiczną odpowiedź</th><td><code>ExampleEntityDTOAssembler</code></td></tr></tbody></table></div>
-</div>
-<template>
-<p>Konwencja odróżnia DTO od operacji i jej wykonawcy. Proste operacje mogą zawierać własną metodę execute lub perform. W przykładzie aktualizacja jest AutonomousCommand, a wyszukiwanie AutonomousQuery. Nie wymagają osobnej klasy wykonawczej.</p><pre>ExampleEntityCreateCommand      →  ExampleEntityCreateCommandExecutor.execute
-ExampleEntityUpdateCommand      →  execute
-ExampleEntityQuery              →  perform</pre>
-<h3>Kod źródłowy</h3>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandAssembler.java" target="_blank" rel="noopener noreferrer">ExampleEntityCreateCommandAssembler.java ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java" target="_blank" rel="noopener noreferrer">ExampleEntityCreateCommandExecutor.java ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityQuery.java" target="_blank" rel="noopener noreferrer">ExampleEntityQuery.java ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityDTOAssembler.java" target="_blank" rel="noopener noreferrer">ExampleEntityDTOAssembler.java ↗</a></template>
-</section>
-
-<section class="slide " aria-label="Kto łączy wszystkie klasy?" data-seconds="20" data-group="Organizacja kodu" id="s18">
-<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Organizacja kodu</span><span class="module">fmz-cqrs-spring   /   fmz-cqrs-micronaut</span></header>
-<h2>Kto łączy wszystkie klasy?</h2>
-<div class="body">
-<div class="pair">
-<div class="copy"><p class="lead">Spring i Micronaut pomagają tworzyć aplikacje w Javie. Adapter FMZ dla wybranego środowiska łączy zarejestrowane klasy z dispatcherem.</p>
-<p>Może też włączyć sprawdzanie danych, transakcje i logowanie, jeśli aplikacja je skonfiguruje.</p><p class="key">Kod dodawania warsztatu pozostaje skupiony na samym zadaniu.</p></div>
 <figure>
 <svg class="art" role="img" aria-label="Spring lub Micronaut łączy komponenty aplikacji" viewBox="0 0 600 420">
 <title>Spring lub Micronaut łączy komponenty aplikacji</title><rect x="1" y="1" width="598" height="418" fill="url(#grid)"/>
@@ -1132,292 +1194,143 @@ ExampleEntityQuery              →  perform</pre>
 <text x="95" y="390" fill="var(--ink)" text-anchor="middle" font-size="25" font-weight="600">Micronaut</text>
 <text x="482" y="309" fill="var(--ink)" text-anchor="middle" font-size="25" font-weight="600">Dispatcher</text>
 <text x="300" y="161" fill="var(--b)" text-anchor="middle" font-size="22" font-weight="600">lub</text>
-</svg></figure></div>
+</svg></figure>
 </div>
-<template>
-<p>Przykład korzysta ze Springa. Wymaga rejestracji odpowiednich komponentów, np. przez @Component i skanowanie pakietów. FMZ obsługuje także integrację z Micronautem. Oba adaptery korzystają z tych samych kontraktów komend i zapytań.</p><pre>@Configuration
-@EnableAutoConfiguration
-@ComponentScan
-@EnableCqrs
-public class ExampleConfiguration {
-   // Konfiguracja aplikacji
-}</pre>
-<h3>Kod źródłowy</h3>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleConfiguration.java" target="_blank" rel="noopener noreferrer">ExampleConfiguration.java ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-spring" target="_blank" rel="noopener noreferrer">fmz-cqrs-spring ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-micronaut" target="_blank" rel="noopener noreferrer">fmz-cqrs-micronaut ↗</a></template>
+</div>
+<footer class="sources"><span>Źródła</span><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-spring" target="_blank" rel="noopener noreferrer">fmz-cqrs-spring</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-micronaut" target="_blank" rel="noopener noreferrer">fmz-cqrs-micronaut</a></footer>
 </section>
 
-<section class="slide " aria-label="Partner przechodzi z REST na gRPC" data-seconds="20" data-group="Organizacja kodu" id="s19">
-<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Organizacja kodu</span><span class="module">fmz-security   /   fmz-cqrs-example</span></header>
-<h2>Partner przechodzi z REST na gRPC</h2>
-<div class="body">
-<div class="stack"><p class="lead">Partner chce dodawać warsztaty przez gRPC. Wystarczy zmienić jedną regułę w pliku z uprawnieniami i odświeżyć konfigurację.</p>
-<table class=""><thead>
-<tr><th>Partner A</th><th>Przed zmianą</th><th>Po odświeżeniu</th></tr></thead><tbody>
-<tr><th scope="row">REST · POST /entities</th><td><strong>Może dodać</strong></td><td>Odmowa</td></tr>
-<tr><th scope="row">gRPC · Create</th><td>Odmowa</td><td><strong>Może dodać</strong></td></tr></tbody></table><p class="key">Test wysyła żądania do obu serwerów i potwierdza zmianę dostępu. Kod komendy i reguły warsztatu pozostają takie same.</p></div>
-</div>
-<template>
-<p>NetworkAuthorizationTest uruchamia serwery na losowych portach z PostgreSQL w Testcontainers i testowym źródłem sekretów. Scenariusz liveReloadChangesGrpcAccessAndRevokesOldToken modyfikuje kopię pliku, odświeża politykę i sprawdza również rotację tokenu.</p><pre>operations: [example-entity.create]
-
-# Przed zmianą
-rest: ["POST /entities"]
-
-# Po zastąpieniu pola rest
-grpc: ["/example.v1.Entities/Create"]
-
-mvn test -Dtest=NetworkAuthorizationTest</pre>
-<h3>Kod źródłowy</h3>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/clients.yml" target="_blank" rel="noopener noreferrer">clients.yml ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/test/java/com/filipmikolajzeglen/example/NetworkAuthorizationTest.java" target="_blank" rel="noopener noreferrer">NetworkAuthorizationTest.java ↗</a></template>
-</section>
-
-<section class="slide " aria-label="Które moduły przydadzą się w projekcie?" data-seconds="25" data-group="Organizacja kodu" id="s20">
-<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Organizacja kodu</span><span class="module">Rodzina FMZ</span></header>
-<h2>Które moduły przydadzą się w projekcie?</h2>
+<section class="slide" data-page="22" data-chapter="Budowa aplikacji" aria-label="Którą klasę otworzyć, gdy coś się zmieni?">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Budowa aplikacji</span><span class="module">fmz-cqrs-example</span></header>
+<h2>Którą klasę otworzyć, gdy coś się zmieni?</h2>
 <div class="body">
 <div class="stack">
-<table class="family"><thead>
-<tr><th>Potrzeba aplikacji</th><th>Moduły FMZ</th></tr></thead><tbody>
-<tr><th scope="row">Oddzielić zapis od odczytu</th><td><code>fmz-cqrs-core</code></td></tr>
-<tr><th scope="row">Połączyć klasy ze środowiskiem aplikacji</th><td><code>fmz-cqrs-spring</code> lub <code>fmz-cqrs-micronaut</code></td></tr>
-<tr><th scope="row">Opisać wartości i przetłumaczyć dane</th><td><code>fmz-values</code> i <code>fmz-assemblers</code></td></tr>
-<tr><th scope="row">Pobierać dane i ponawiać wysyłkę</th><td><code>fmz-cqrs-persistence</code></td></tr>
-<tr><th scope="row">Sprawdzać dostęp i pobierać sekrety</th><td><code>fmz-security</code> i <code>fmz-security-vault</code></td></tr></tbody></table><p class="key">W projekcie fmz-cqrs-example zobaczysz te moduły w działającej aplikacji opartej na Springu.</p></div>
+<p class="lead">W przykładzie wszystkie operacje dotyczą jednego rodzaju wpisu, ExampleEntity. Końcówka nazwy klasy wskazuje jej zadanie.</p>
+<table class="family linked">
+<thead><tr><th>Zmiana w katalogu</th><th>Miejsce w kodzie</th></tr></thead>
+<tbody><tr><th scope="row">Inny format danych z formularza</th><td><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandAssembler.java" target="_blank" rel="noopener noreferrer"><code>ExampleEntityCreateCommandAssembler</code></a></td></tr>
+<tr><th scope="row">Dodatkowy krok przy tworzeniu filmu</th><td><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java" target="_blank" rel="noopener noreferrer"><code>ExampleEntityCreateCommandExecutor</code></a></td></tr>
+<tr><th scope="row">Inne zasady edycji opisu</th><td><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityUpdateCommand.java" target="_blank" rel="noopener noreferrer"><code>ExampleEntityUpdateCommand</code></a></td></tr>
+<tr><th scope="row">Nowy filtr na liście filmów</th><td><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityQuery.java" target="_blank" rel="noopener noreferrer"><code>ExampleEntityQuery</code></a></td></tr>
+<tr><th scope="row">Nowe pole w odpowiedzi</th><td><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityDTOAssembler.java" target="_blank" rel="noopener noreferrer"><code>ExampleEntityDTOAssembler</code></a></td></tr></tbody></table>
 </div>
-<template>
-<p>Zacznij od komendy lub zapytania i dobierz integrację do swojej aplikacji. Jeśli reguły i formaty danych zaczynają się powtarzać, sprawdź Values i Assemblers. Adapter Vault ma sens, gdy organizacja korzysta z tego magazynu sekretów. Każdy odsyłacz poniżej prowadzi do osobnego repozytorium.</p>
-<h3>Kod źródłowy</h3>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-core" target="_blank" rel="noopener noreferrer">fmz-cqrs-core ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-spring" target="_blank" rel="noopener noreferrer">fmz-cqrs-spring ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-micronaut" target="_blank" rel="noopener noreferrer">fmz-cqrs-micronaut ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-values" target="_blank" rel="noopener noreferrer">fmz-values ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-assemblers" target="_blank" rel="noopener noreferrer">fmz-assemblers ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-persistence" target="_blank" rel="noopener noreferrer">fmz-cqrs-persistence ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-security" target="_blank" rel="noopener noreferrer">fmz-security ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-security-vault" target="_blank" rel="noopener noreferrer">fmz-security-vault ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example" target="_blank" rel="noopener noreferrer">fmz-cqrs-example ↗</a></template>
+</div>
+<footer class="sources"><span>Źródło</span><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example" target="_blank" rel="noopener noreferrer">fmz-cqrs-example</a></footer>
 </section>
 
-<section class="slide ending" aria-label="Co zyskała pracownia?" data-seconds="18" data-group="Organizacja kodu" id="s21">
-<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Organizacja kodu</span><span class="module">fmz-cqrs-example</span></header>
-<h2>Co zyskała pracownia?</h2>
+<section class="slide" data-page="23" data-chapter="Budowa aplikacji" aria-label="Jak dobrać biblioteki do projektu?">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Budowa aplikacji</span><span class="module">Rodzina FMZ</span></header>
+<h2>Jak dobrać biblioteki do projektu?</h2>
 <div class="body">
-<div class="end">
-<div class="copy"><p class="lead">Obie aplikacje sprawdzają czas w jednym miejscu. Katalog pobiera tylko potrzebne pola. Powtórna dostawa nie dubluje wpisu w historii.</p><p class="key">Gdy zmienią się uprawnienia partnera, zespół wie, gdzie zajrzeć i który test uruchomić.</p><a class="repo" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/README.pl.md" target="_blank" rel="noopener noreferrer">Zobacz przykład w Javie ↗</a></div>
-<div class="finalCode">
-<div class="snippet"><small>Dodaj warsztat</small><pre>dispatcher.execute(command);</pre></div>
-<div class="snippet"><small>Pokaż katalog</small><pre>dispatcher.perform(query,
-   ResultStrategy.all());</pre></div></div></div>
+<div class="stack">
+<table class="family linked">
+<thead><tr><th>Potrzeba</th><th>Biblioteki FMZ</th></tr></thead>
+<tbody><tr><th scope="row">Oddzielić zapis od odczytu</th><td><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-core" target="_blank" rel="noopener noreferrer"><code>fmz-cqrs-core</code></a></td></tr>
+<tr><th scope="row">Połączyć klasy aplikacji</th><td><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-spring" target="_blank" rel="noopener noreferrer"><code>fmz-cqrs-spring</code></a> lub <a href="https://github.com/filipmikolajzeglen/fmz-cqrs-micronaut" target="_blank" rel="noopener noreferrer"><code>fmz-cqrs-micronaut</code></a></td></tr>
+<tr><th scope="row">Rozróżnić pominięcie i usunięcie pola</th><td><a href="https://github.com/filipmikolajzeglen/fmz-values" target="_blank" rel="noopener noreferrer"><code>fmz-values</code></a></td></tr>
+<tr><th scope="row">Mapować formularze i odpowiedzi</th><td><a href="https://github.com/filipmikolajzeglen/fmz-assemblers" target="_blank" rel="noopener noreferrer"><code>fmz-assemblers</code></a></td></tr>
+<tr><th scope="row">Wybrać kolumny i obsłużyć Outbox oraz Inbox</th><td><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-persistence" target="_blank" rel="noopener noreferrer"><code>fmz-cqrs-persistence</code></a></td></tr>
+<tr><th scope="row">Sprawdzać uprawnienia i pobierać sekrety</th><td><a href="https://github.com/filipmikolajzeglen/fmz-security" target="_blank" rel="noopener noreferrer"><code>fmz-security</code></a> i <a href="https://github.com/filipmikolajzeglen/fmz-security-vault" target="_blank" rel="noopener noreferrer"><code>fmz-security-vault</code></a></td></tr></tbody></table>
+<p class="key">Zacznij od komendy dodającej film i zapytania o listę. Oba wywołania znajdziesz w ExampleEntityUsage.java.</p>
 </div>
-<template>
-<p>Fragmenty pokazują interfejs dispatchera wewnątrz aplikacji. Żądania partnerów przechodzą wcześniej przez ClientApi. W polskim README znajdziesz instrukcje uruchomienia, przykładowe żądania i opis wymagań. Do prób sieciowych potrzebujesz Javy 21, Mavena, lokalnych bibliotek FMZ i Dockera.</p><pre>mvn test -Dtest=NetworkAuthorizationTest</pre>
-<h3>Kod źródłowy</h3>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example" target="_blank" rel="noopener noreferrer">fmz-cqrs-example ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java" target="_blank" rel="noopener noreferrer">ExampleEntityUsage.java ↗</a>
-<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/test/java/com/filipmikolajzeglen/example/NetworkAuthorizationTest.java" target="_blank" rel="noopener noreferrer">NetworkAuthorizationTest.java ↗</a></template>
+</div>
+<footer class="sources"><span>Źródła</span><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/README.pl.md" target="_blank" rel="noopener noreferrer">Uruchomienie przykładu po polsku</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java" target="_blank" rel="noopener noreferrer">ExampleEntityUsage.java</a></footer>
 </section>
 </div>
-<nav aria-label="Sterowanie prezentacją">
-  <input id="progress" type="range" min="0" step="0.1" value="0" aria-label="Pozycja w prezentacji">
-  <button id="play" title="Pauza lub wznowienie (spacja)" aria-label="Pauza">
-    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 4h5v16H5zM14 4h5v16h-5z"/></svg>
-    <span>Pauza</span>
-  </button>
-  <button id="prev" title="Poprzedni slajd (←)" aria-label="Poprzedni slajd"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
-  <span id="position" aria-live="polite"></span>
-  <button id="next" title="Następny slajd (→)" aria-label="Następny slajd"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
-  <span id="timing"></span>
-  <button id="toc" title="Spis treści (T)" aria-label="Spis treści" aria-haspopup="dialog">
-    <svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 5h2m3 0h13M3 12h2m3 0h13M3 19h2m3 0h13"/></svg><span>Spis treści</span>
-  </button>
-  <button id="more" title="Kod i źródła (K)" aria-label="Kod i źródła" aria-haspopup="dialog">
-    <svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" aria-hidden="true"><path d="M7 6l-5 6 5 6m10-12 5 6-5 6M14 3l-4 18"/></svg><span>Kod i źródła</span>
-  </button>
-  <button id="full" title="Pełny ekran (F)" aria-label="Pełny ekran">
-    <svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg><span>Pełny ekran</span>
-  </button>
+<nav aria-label="Nawigacja po slajdach">
+  <button id="toc" aria-haspopup="dialog" title="Spis treści (T)">Spis treści</button>
+  <button id="prev" title="Wstecz (←)" aria-label="Poprzedni slajd">← <span>Wstecz</span></button>
+  <span id="position" aria-live="polite" aria-atomic="true"></span>
+  <button id="next" title="Dalej (→)" aria-label="Następny slajd"><span>Dalej</span> →</button>
 </nav>
 </main>
-<dialog id="panel" aria-labelledby="heading">
-  <div class="bar"><strong id="heading"></strong><button id="close" autofocus>Zamknij</button></div>
-  <div id="notes" hidden></div>
-  <div id="chapters" hidden>
-    <p>Spacja zatrzymuje i wznawia pokaz. Strzałki zmieniają slajdy. Skróty T, K i F otwierają spis treści, kod i pełny ekran. Ctrl+P drukuje wszystkie slajdy.</p>
-  </div>
+<dialog id="contents" aria-labelledby="heading">
+  <div class="bar"><strong id="heading">Spis treści</strong><button id="close" autofocus>Zamknij</button></div>
+  <div id="chapters"></div>
 </dialog>
 <script>
-(function start(){
+(function initSlides(){
   const $ = id => document.getElementById(id)
   const slides = Array.from(document.querySelectorAll('.slide'))
-  const starts = [0]
-  for (const slide of slides) starts.push(starts.at(-1) + Number(slide.dataset.seconds))
-  const total = starts.at(-1)
-  const panel = $('panel')
-  const progress = $('progress')
-  const compact = matchMedia('(max-aspect-ratio: 11/10), (max-width: 580px)')
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-  const format = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
-  const clamp = (n, min, max) => Math.min(max, Math.max(min, n))
-  const hashIndex = () => clamp((parseInt(location.hash.slice(1), 10) || 1) - 1, 0, slides.length - 1)
+  const contents = $('contents')
+  const hashIndex = () => (Number(location.hash.slice(1)) || 1) - 1
   let index = -1
-  let elapsed = starts[hashIndex()]
-  let playing = true
-  let dragging = false
-  let lastTime = performance.now()
-  let group = ''
+  let chapter = ''
   const entries = slides.map((slide, i) => {
-    if (slide.dataset.group !== group) {
-      group = slide.dataset.group
+    if (slide.dataset.chapter !== chapter) {
+      chapter = slide.dataset.chapter
       const heading = document.createElement('h3')
-      heading.textContent = group
+      heading.textContent = chapter
       $('chapters').append(heading)
     }
     const button = document.createElement('button')
-    const num = document.createElement('b')
-    num.textContent = String(i + 1).padStart(2, '0')
-    button.append(num, slide.getAttribute('aria-label'))
-    button.onclick = () => { panel.close(); jump(i) }
+    const number = document.createElement('b')
+    number.textContent = String(i + 1).padStart(2, '0')
+    button.append(number, slide.getAttribute('aria-label'))
+    button.onclick = () => { contents.close(); show(i) }
     $('chapters').append(button)
     return button
   })
 
-  function running() {
-    return playing && !document.hidden && !panel.open && !dragging
-  }
-  function state() {
-    lastTime = performance.now()
-    const label = playing ? 'Pauza' : elapsed >= total ? 'Od początku' : 'Wznów'
-    $('play').querySelector('span').textContent = label
-    $('play').setAttribute('aria-label', label)
-    $('play').querySelector('path').setAttribute('d', playing ? 'M5 4h5v16H5zM14 4h5v16h-5z' : 'M6 3l14 9-14 9z')
-    $('deck').classList.toggle('paused', !running())
-  }
-  function display() {
-    const current = Math.min(slides.length - 1, starts.findLastIndex(time => time <= elapsed))
-    if (current !== index) {
-      if (index >= 0) {
-        slides[index].classList.remove('active')
-        entries[index].removeAttribute('aria-current')
-      }
-      index = current
-      slides[index].classList.add('active')
-      entries[index].setAttribute('aria-current','page')
-      $('position').textContent = `${index + 1} / ${slides.length}`
-      $('prev').disabled = index === 0
-      $('next').disabled = index === slides.length - 1
-      if (location.hash !== '#' + (index + 1)) history.replaceState(null, '', '#' + (index + 1))
-      window.scrollTo(0,0)
+  function show(n) {
+    const target = Math.max(0, Math.min(slides.length - 1, Math.trunc(n)))
+    if (index === target) return
+    if (index >= 0) {
+      slides[index].classList.remove('active')
+      entries[index].removeAttribute('aria-current')
     }
-    if (elapsed >= total && playing) {
-      playing = false
-      state()
+    index = target
+    slides[index].classList.add('active')
+    entries[index].setAttribute('aria-current', 'page')
+    $('position').textContent = `${index + 1} / ${slides.length}`
+    $('prev').disabled = index === 0
+    $('next').disabled = index === slides.length - 1
+    window.scrollTo(0, 0)
+    if (location.hash !== '#' + (index + 1)) history.replaceState(null, '', '#' + (index + 1))
+  }
+  function openContents() {
+    contents.showModal()
+    contents.scrollTop = 0
+    if (index > 4) entries[index].scrollIntoView({block:'center'})
+  }
+  $('prev').onclick = () => show(index - 1)
+  $('next').onclick = () => show(index + 1)
+  $('toc').onclick = openContents
+  $('close').onclick = () => contents.close()
+  contents.onclick = event => {
+    const r = contents.getBoundingClientRect()
+    if (event.target === contents && (event.clientX < r.left || event.clientX > r.right ||
+        event.clientY < r.top || event.clientY > r.bottom)) contents.close()
+  }
+  document.addEventListener('keydown', event => {
+    if (contents.open || event.ctrlKey || event.metaKey || event.altKey) return
+    const key = event.key.toLowerCase()
+    if (key === ' ' && event.target.closest('button,a')) return
+    switch (key) {
+      case 'home': show(0); break
+      case 'end': show(slides.length - 1); break
+      case 'arrowright': case 'pagedown': case ' ': show(index + 1); break
+      case 'arrowleft': case 'pageup': show(index - 1); break
+      case 't': openContents(); break
+      default: return
     }
-    const time = format(elapsed) + ' / ' + format(total)
-    if ($('timing').textContent !== time) $('timing').textContent = time
-    progress.value = elapsed
-    progress.style.setProperty('--progress', (elapsed / total * 100) + '%')
-    progress.setAttribute('aria-valuetext', `Slajd ${index + 1} z ${slides.length}, ${time}`)
-  }
-  function jump(i) {
-    elapsed = starts[clamp(i,0,slides.length-1)]
-    display()
-    state()
-  }
-  function play() {
-    if (elapsed === total) jump(0)
-    playing = !playing
-    state()
-  }
-  function tick() {
-    const now = performance.now()
-    if (running()) {
-      elapsed = Math.min(total,elapsed + (now - lastTime) / 1000)
-      display()
-      if (compact.matches && !reduced.matches && running()) {
-        const overflow = document.documentElement.scrollHeight - window.innerHeight
-        const part = (elapsed - starts[index]) / Number(slides[index].dataset.seconds)
-        if (overflow > 1) window.scrollTo(0,clamp((part - .25) / .55,0,1) * overflow)
-      }
-    }
-    lastTime = now
-  }
-  function openPanel(toc) {
-    if (panel.open) return
-    $('notes').hidden = toc
-    $('chapters').hidden = !toc
-    $('heading').textContent = toc ? 'Spis treści' : slides[index].getAttribute('aria-label')
-    if (!toc) $('notes').replaceChildren(slides[index].querySelector('template').content.cloneNode(true))
-    panel.showModal()
-    panel.scrollTop = 0
-    if (toc && index > 4) entries[index].scrollIntoView({block:'center'})
-    state()
-  }
-  $('play').onclick = play
-  $('prev').onclick = () => jump(index - 1)
-  $('next').onclick = () => jump(index + 1)
-  $('more').onclick = () => openPanel(false)
-  $('toc').onclick = () => openPanel(true)
-  $('close').onclick = () => panel.close()
-  panel.onclose = state
-  panel.onclick = e => {
-    const r = panel.getBoundingClientRect()
-    if (e.target === panel && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) panel.close()
-  }
-  progress.max = total
-  progress.oninput = () => {
-    elapsed = Number(progress.value)
-    display()
-    state()
-  }
-  progress.onpointerdown = e => {
-    dragging = true
-    progress.setPointerCapture(e.pointerId)
-    state()
-  }
-  progress.onlostpointercapture = () => { dragging = false; state() }
-  if (!document.fullscreenEnabled) $('full').hidden = true
-  $('full').onclick = async () => {
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen()
-      else await document.documentElement.requestFullscreen()
-    } catch { $('full').hidden = true }
-  }
-  document.onfullscreenchange = () => {
-    const label = document.fullscreenElement ? 'Wyjdź z pełnego ekranu' : 'Pełny ekran'
-    $('full').querySelector('span').textContent = label
-    $('full').setAttribute('aria-label',label)
-  }
-  document.addEventListener('keydown', e => {
-    if (e.ctrlKey || e.metaKey || e.altKey || panel.open) return
-    const key = e.key.toLowerCase()
-    if (e.target === progress && ['arrowup','arrowdown'].includes(key)) return
-    const actions = {
-      ' ':play, p:play, f:() => $('full').click(), t:() => openPanel(true),
-      n:() => openPanel(false), k:() => openPanel(false),
-      home:() => jump(0), end:() => jump(slides.length - 1),
-      arrowright:() => jump(index + 1), pagedown:() => jump(index + 1),
-      arrowleft:() => jump(index - 1), pageup:() => jump(index - 1)
-    }
-    if (Object.hasOwn(actions,key)) { e.preventDefault(); actions[key]() }
+    event.preventDefault()
   })
   let touch
-  const body = $('slides')
-  body.addEventListener('touchstart', e => { touch = e.touches[0] },{passive:true})
-  body.addEventListener('touchend', e => {
+  $('slides').addEventListener('touchstart', event => {
+    touch = event.touches.length === 1 ? event.touches[0] : null
+  }, {passive:true})
+  $('slides').addEventListener('touchend', event => {
     if (!touch) return
-    const x = e.changedTouches[0].clientX - touch.clientX
-    const y = e.changedTouches[0].clientY - touch.clientY
-    if (Math.abs(x) > 65 && Math.abs(x) > Math.abs(y) * 1.6) jump(index + Math.sign(-x))
-    else if (Math.abs(y) > 35 && compact.matches && playing) play()
+    const x = event.changedTouches[0].clientX - touch.clientX
+    const y = event.changedTouches[0].clientY - touch.clientY
+    if (Math.abs(x) > 65 && Math.abs(x) > 1.6 * Math.abs(y)) show(index + Math.sign(-x))
     touch = null
-  },{passive:true})
-  document.onvisibilitychange = state
-  window.onhashchange = () => { if (panel.open) panel.close(); jump(hashIndex()) }
-  display()
-  state()
-  setInterval(tick, 50)
+  }, {passive:true})
+  window.onhashchange = () => { contents.close(); show(hashIndex()) }
+  show(hashIndex())
 })();
 </script>
 </body>
