@@ -1,0 +1,60 @@
+syntax = "proto3";
+
+package example.v1;
+
+option java_package = "com.filipmikolajzeglen.example.grpc";
+option java_multiple_files = true;
+option java_outer_classname = "EntitiesProtocol";
+
+import "google/protobuf/empty.proto";
+
+service Entities {
+  rpc Create(CreateRequest) returns (Entity);
+  rpc Find(FindRequest) returns (FindResponse);
+  rpc Update(UpdateRequest) returns (Entity);
+}
+
+message CreateRequest {
+  string label = 1;
+  int32 minutes = 2;
+  optional bool active = 3;
+}
+
+message FindRequest {
+  optional int64 id = 1;
+  optional bool active = 2;
+  optional int32 minutes = 3;
+  repeated Column columns = 4;
+}
+
+enum Column {
+  COLUMN_UNSPECIFIED = 0;
+  ID = 1;
+  LABEL = 2;
+  MINUTES = 3;
+  ACTIVE = 4;
+  DESCRIPTION = 5;
+}
+
+message UpdateRequest {
+  int64 id = 1;
+  optional string label = 2;
+  optional int32 minutes = 3;
+  optional bool active = 4;
+  oneof description_change {
+    string description = 5;
+    google.protobuf.Empty clear_description = 6;
+  }
+}
+
+message Entity {
+  optional int64 id = 1;
+  optional string label = 2;
+  optional int32 minutes = 3;
+  optional bool active = 4;
+  optional string description = 5;
+}
+
+message FindResponse {
+  repeated Entity entities = 1;
+}

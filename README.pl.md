@@ -312,7 +312,7 @@ mvn clean test
 
 ## Dostęp partnerów przez REST i gRPC
 
-Pobierz [prezentację HTML po polsku](docs/fmz-cqrs.html) i otwórz plik lokalnie. Profil Spring `client-api` włącza `ExampleClientConfiguration` i `ExampleEntityApi`. Przykład pokazuje synchroniczne metody adaptera po dopasowaniu trasy przez serwer. Nie uruchamia serwera HTTP ani gRPC.
+Pobierz [prezentację HTML po polsku](docs/fmz-cqrs.html) i otwórz plik lokalnie. Profil Spring `client-api` włącza `ExampleClientConfiguration` i `ExampleEntityApi`. Serwery Spring MVC i gRPC Java udostępniają te same trzy operacje i korzystają ze wspólnej polityki dostępu.
 
 ```properties
 spring.profiles.active=client-api
@@ -339,3 +339,79 @@ var result = api.findGrpc("partner-b", authorization, dto);
 `authorization` zawiera pełny nagłówek Bearer. Adapter używa stałej `/example.v1.Entities/Find`. Zmiana na `findRest` dla tego samego klienta spowoduje odmowę. Samo prawo do wyszukiwania nie ogranicza własności rekordów. Zastosuj odpowiednie warunki domenowe przed stronicowaniem.
 
 `ExampleClientSpec` uruchamia PostgreSQL, wczytuje ten sam YAML z testowym źródłem sekretów i sprawdza skutki w bazie oraz w Outboxie. `PublicApiSpec` kompiluje publiczne DTO bez klas implementacji. `mvn test` w tym projekcie nie wymaga działającego Vaulta.
+
+### Uruchomienie obu serwerów
+
+`ExampleApplication` włącza profil `client-api`. Spring MVC na `127.0.0.1:8080` i gRPC Java na `127.0.0.1:9090` współdzielą dispatcher, bazę i politykę. Poniższe polecenia PowerShell 7 uruchom w katalogu projektu. Wymagają Javy 21, Mavena, Dockera, lokalnych bibliotek FMZ i osobnej sesji terminala na czas próby. Maven generuje klienta i serwer z [entities.proto](src/main/proto/entities.proto).
+
+Tylko do lokalnej próby użyj dodatkowego profilu `local-secrets`. Poniższy skrypt generuje odrębne tokeny w pamięci, uruchamia tymczasową bazę i pozostawia konsolę dostępną do wykonania żądań. Nie używaj prawdziwych tokenów. Serwery korzystają z lokalnych połączeń bez TLS. W środowisku zewnętrznym zabezpiecz transport TLS, użyj Vaulta i skonfiguruj migracje schematu.
+
+```powershell
+mvn clean verify
+if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+
+function New-FmzDemoToken {
+    $bytes = [System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
+    [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+','-').Replace('/','_')
+}
+$env:FMZ_DEMO_PARTNER_A = New-FmzDemoToken
+$env:FMZ_DEMO_PARTNER_B = New-FmzDemoToken
+$env:FMZ_DEMO_EDITOR = New-FmzDemoToken
+$env:FMZ_DEMO_READER = New-FmzDemoToken
+$env:POSTGRES_PASSWORD = New-FmzDemoToken
+$db = docker run --rm -d -e POSTGRES_PASSWORD -p 127.0.0.1::5432 postgres:16-alpine
+if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL failed' }
+$port = (docker port $db 5432/tcp).Split(':')[-1]
+$env:SPRING_DATASOURCE_URL = "jdbc:postgresql://127.0.0.1:$port/postgres"
+$env:SPRING_DATASOURCE_USERNAME = 'postgres'
+$env:SPRING_DATASOURCE_PASSWORD = $env:POSTGRES_PASSWORD
+$env:SPRING_JPA_HIBERNATE_DDL_AUTO = 'create'
+$env:SPRING_PROFILES_ACTIVE = 'local-secrets'
+$jar = (Get-ChildItem target/*-server.jar).FullName
+$app = Start-Process java -ArgumentList ('-jar "' + $jar + '"') -PassThru -NoNewWindow
+```
+
+Poczekaj na komunikat `Started ExampleApplication`. Używaj tej samej sesji. `create` służy wyłącznie powyższej jednorazowej bazie. Aby użyć Vaulta w nowej sesji, pomiń `local-secrets`, ustaw `FMZ_SECURITY_VAULT_PROXY`, `FMZ_SECURITY_CLIENTS` oraz dane połączenia z bazą. Serwis sprawdza aktualny plik po starcie i odświeża go co 30 sekund po zakończeniu poprzedniego odczytu. Zmiana zmiennej środowiskowej trybu lokalnego wymaga ponownego uruchomienia procesu.
+
+### Żądania HTTP i gRPC
+
+```powershell
+$base = 'http://127.0.0.1:8080/entities'
+$writer = @{'X-Client-Id'='partner-a'; Authorization="Bearer $env:FMZ_DEMO_PARTNER_A"}
+$reader = @{'X-Client-Id'='reader'; Authorization="Bearer $env:FMZ_DEMO_READER"}
+$editor = @{'X-Client-Id'='editor'; Authorization="Bearer $env:FMZ_DEMO_EDITOR"}
+$row = Invoke-RestMethod $base -Method Post -Headers $writer -ContentType 'application/json' -Body '{"label":"Demo","minutes":15}'
+Invoke-RestMethod "${base}?active=true&columns=LABEL,MINUTES" -Headers $reader
+Invoke-RestMethod "$base/$($row.id)" -Method Patch -Headers $editor -ContentType 'application/json' -Body '{"description":{"value":"Hello"}}'
+(Invoke-WebRequest $base -Headers $writer -SkipHttpErrorCheck).StatusCode  # 403
+```
+
+W `PATCH /entities/{id}` pole `id` w treści jest opcjonalne i musi być zgodne ze ścieżką. Aby wyczyścić opis, wyślij `{"description":{"value":null}}`. `GET /entities` przyjmuje również `id` oraz `minutes`. W żądaniach gRPC pola `optional` rozróżniają brak wartości i `false`, a `clearDescription: {}` usuwa opis.
+
+Do wywołania gRPC z terminala użyj [grpcurl](https://github.com/fullstorydev/grpcurl). Opcja `-expand-headers` pobiera token z otoczenia procesu. Polecenia korzystają z lokalnego kontraktu Protobuf.
+
+```powershell
+$rpc = @('-plaintext','-import-path','src/main/proto','-proto','entities.proto','-expand-headers',
+         '-H','x-client-id: partner-b','-H','authorization: Bearer ${FMZ_DEMO_PARTNER_B}')
+grpcurl @rpc -d '{"active":true,"columns":["LABEL","MINUTES"]}' 127.0.0.1:9090 example.v1.Entities/Find
+grpcurl @rpc -d '{"label":"Denied","minutes":15}' 127.0.0.1:9090 example.v1.Entities/Create
+```
+
+Pierwsze wywołanie zwraca projekcję, drugie kończy się `PERMISSION_DENIED`. W konfiguracji przykładowej żaden klient nie ma prawa do `Create` przez gRPC. Test zmienia kopię pliku, sprawdza udany zapis i wycofuje stary token.
+
+| Sytuacja | HTTP | gRPC |
+|---|---|---|
+| Brak, powtórzenie lub błędna para nagłówków | 401 | `UNAUTHENTICATED` |
+| Brak uprawnienia | 403 | `PERMISSION_DENIED` |
+| Sekret niedostępny | 503 | `UNAVAILABLE` |
+| Błędne dane | 400 | `INVALID_ARGUMENT` |
+| Brak obiektu do edycji | 404 | `NOT_FOUND` |
+
+Zakończ próbę i zamknij sesję terminala, aby usunąć zmienne z tymczasowymi danymi.
+
+```powershell
+Stop-Process -Id $app.Id
+docker stop $db
+```
+
+Sam test sieciowy uruchomisz przez `mvn test -Dtest=NetworkAuthorizationTest`. Używa losowych portów, PostgreSQL w Testcontainers i lokalnego dostawcy sekretów. Obejmuje wszystkie 24 kombinacje klienta, metody i kanału oraz testy rotacji, błędów, projekcji, aktualizacji i braku nieuprawnionych wpisów w Outboxie.

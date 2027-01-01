@@ -1,0 +1,277 @@
+package com.filipmikolajzeglen.example;
+
+import java.net.URI;
+import java.net.http.*;
+import java.nio.file.*;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.stream.Stream;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.filipmikolajzeglen.example.grpc.*;
+import com.filipmikolajzeglen.security.*;
+import com.google.protobuf.Empty;
+import io.grpc.*;
+import io.grpc.stub.MetadataUtils;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.testcontainers.containers.PostgreSQLContainer;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class NetworkAuthorizationTest
+{
+   private static final String CREATE = "{\"label\":\"First\",\"minutes\":15}";
+   private static final Metadata.Key<String> CLIENT = Metadata.Key.of("x-client-id", Metadata.ASCII_STRING_MARSHALLER);
+   private static final Metadata.Key<String> AUTH = Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER);
+   private static final List<String> CLIENTS = List.of("partner-a", "partner-b", "reader", "editor");
+   private final PostgreSQLContainer<?> db = new PostgreSQLContainer<>("postgres:16-alpine");
+   private final Map<String,String> tokens = new ConcurrentHashMap<>();
+   private final HttpClient http = HttpClient.newHttpClient();
+   private final ObjectMapper json = new ObjectMapper();
+   private ServletWebServerApplicationContext app;
+   private JdbcTemplate jdbc;
+   private ManagedChannel channel;
+   private String base;
+   private long id;
+   private Path clients;
+   private volatile boolean editorOffline;
+
+   @BeforeAll
+   void start(@TempDir Path temp) throws Exception
+   {
+      clients = Files.copy(Path.of("clients.yml"), temp.resolve("clients.yml"));
+      CLIENTS.forEach(client -> tokens.put(client, SecretSource.generateToken()));
+      SecretSource secrets = ref -> new SecretSource.Secret(
+            editorOffline && ref.endsWith("/editor#token") ? null : tokens.get(ref.substring(ref.lastIndexOf('/') + 1, ref.indexOf('#'))), Instant.MAX);
+      db.start();
+      app = (ServletWebServerApplicationContext) new SpringApplicationBuilder(ExampleConfiguration.class)
+            .profiles("client-api")
+            .initializers(ctx -> ctx.getBeanFactory().registerSingleton("networkSecrets", secrets))
+            .run("--server.port=0", "--fmz.grpc.port=0", "--fmz.cqrs.outbox.enabled=false",
+                  "--spring.datasource.url=" + db.getJdbcUrl(), "--spring.datasource.username=" + db.getUsername(),
+                  "--spring.datasource.password=" + db.getPassword(), "--spring.jpa.hibernate.ddl-auto=create-drop",
+                  "--fmz.security.clients=" + clients);
+      jdbc = app.getBean(JdbcTemplate.class);
+      base = "http://127.0.0.1:" + app.getWebServer().getPort() + "/entities";
+      channel = ManagedChannelBuilder.forAddress("127.0.0.1", app.getBean(ExampleGrpcServer.class).port())
+            .usePlaintext().build();
+   }
+
+   @BeforeEach
+   void seed() throws Exception
+   {
+      jdbc.execute("truncate example_entity, fmz_outbox");
+      var result = request("partner-a", "POST", "", CREATE);
+      assertEquals(201, result.statusCode(), result.body());
+      id = json.readTree(result.body()).required("id").asLong();
+      assertTrue(id > 0);
+   }
+
+   @AfterAll
+   void stop() throws Exception
+   {
+      if (channel != null) channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
+      http.close();
+      if (app != null) app.close();
+      db.stop();
+   }
+
+   private String bearer(String name) { return "Bearer " + tokens.get(name); }
+
+   private HttpRequest.Builder headers(String client, String suffix)
+   {
+      return HttpRequest.newBuilder(URI.create(base + suffix)).timeout(Duration.ofSeconds(10))
+            .header("X-Client-Id", client).header("Authorization", bearer(client));
+   }
+
+   private HttpResponse<String> send(HttpRequest.Builder request) throws Exception
+   {
+      return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+   }
+
+   private HttpResponse<String> request(String client, String verb, String suffix, String body) throws Exception
+   {
+      var builder = headers(client, suffix).header("Content-Type", "application/json");
+      return send(builder.method(verb, body == null ? HttpRequest.BodyPublishers.noBody()
+            : HttpRequest.BodyPublishers.ofString(body)));
+   }
+
+   private EntitiesGrpc.EntitiesBlockingStub stub(Metadata headers)
+   {
+      return EntitiesGrpc.newBlockingStub(channel)
+            .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers)).withDeadlineAfter(10, TimeUnit.SECONDS);
+   }
+
+   private EntitiesGrpc.EntitiesBlockingStub rpc(String client)
+   {
+      var metadata = new Metadata();
+      metadata.put(CLIENT, client);
+      metadata.put(AUTH, bearer(client));
+      return stub(metadata);
+   }
+
+   private long count(String table)
+   {
+      return jdbc.queryForObject("select count(*) from " + table, Long.class);
+   }
+
+   private static Stream<Arguments> matrix()
+   {
+      return CLIENTS.stream().flatMap(client -> Stream.of("REST", "gRPC").flatMap(transport ->
+            Stream.of("Create", "Find", "Update").map(method -> Arguments.of(client, transport, method))));
+   }
+
+   @ParameterizedTest(name = "{0} / {1} / {2}")
+   @MethodSource("matrix")
+   void authorizeRealRequests(String client, String transport, String method) throws Exception
+   {
+      boolean rest = transport.equals("REST");
+      boolean allowed = switch (client)
+      {
+         case "partner-a" -> rest && method.equals("Create");
+         case "partner-b" -> !rest && !method.equals("Create");
+         case "editor" -> !method.equals("Create");
+         case "reader" -> rest && method.equals("Find");
+         default -> false;
+      };
+      if (rest)
+      {
+         var response = switch (method)
+         {
+            case "Create" -> request(client, "POST", "", CREATE);
+            case "Find" -> request(client, "GET", "?active=true", null);
+            default -> request(client, "PATCH", "/" + id, "{\"label\":{\"value\":\"Edited\"}}");
+         };
+         assertEquals(allowed ? method.equals("Create") ? 201 : 200 : 403, response.statusCode(), response.body());
+         if (!allowed) assertTrue(response.body().isEmpty());
+      }
+      else
+      {
+         var endpoint = rpc(client);
+         Runnable call = () -> {
+            switch (method)
+            {
+               case "Create" -> endpoint.create(CreateRequest.newBuilder().setLabel("New").setMinutes(15).build());
+               case "Find" -> assertEquals(1, endpoint.find(FindRequest.getDefaultInstance()).getEntitiesCount());
+               case "Update" -> endpoint.update(UpdateRequest.newBuilder().setId(id).setLabel("Edited").build());
+               default -> fail();
+            }
+         };
+         if (allowed) call.run();
+         else denied(Status.Code.PERMISSION_DENIED, call);
+      }
+      long writes = allowed && method.equals("Create") ? 2 : 1;
+      assertEquals(writes, count("example_entity"));
+      assertEquals(writes, count("fmz_outbox"));
+      assertEquals(allowed && method.equals("Update") ? "Edited" : "First",
+            jdbc.queryForObject("select label from example_entity where id=?", String.class, id));
+   }
+
+   private void denied(Status.Code code, Runnable call)
+   {
+      assertEquals(code, assertThrows(StatusRuntimeException.class, call::run).getStatus().getCode());
+   }
+
+   @Test
+   void missingMismatchedAndRepeatedCredentials() throws Exception
+   {
+      var response = send(HttpRequest.newBuilder(URI.create(base)));
+      assertEquals(401, response.statusCode());
+      assertEquals("Bearer", response.headers().firstValue("WWW-Authenticate").orElseThrow());
+      assertEquals(401, send(headers("reader", "").setHeader("Authorization", bearer("editor"))).statusCode());
+      assertEquals(401, send(headers("reader", "").header("X-Client-Id", "reader")).statusCode());
+      assertEquals(401, send(headers("reader", "").header("Authorization", bearer("reader"))).statusCode());
+      var metadata = new Metadata();
+      denied(Status.Code.UNAUTHENTICATED, () -> stub(metadata).find(FindRequest.getDefaultInstance()));
+      metadata.put(CLIENT, "editor");
+      metadata.put(AUTH, bearer("partner-a"));
+      denied(Status.Code.UNAUTHENTICATED, () -> stub(metadata).find(FindRequest.getDefaultInstance()));
+      metadata.put(AUTH, bearer("editor"));
+      denied(Status.Code.UNAUTHENTICATED, () -> stub(metadata).find(FindRequest.getDefaultInstance()));
+      assertEquals(1, count("fmz_outbox"));
+   }
+
+   @Test
+   void aGetGrantCannotBeReusedForAnImplicitHeadRoute() throws Exception
+   {
+      assertEquals(403, request("reader", "HEAD", "", null).statusCode());
+   }
+
+   @Test
+   void projectionsPreservePresenceAndPatchSemanticsOnBothTransports() throws Exception
+   {
+      var grpc = rpc("partner-b");
+      var first = grpc.find(FindRequest.newBuilder().setActive(true).addColumns(Column.LABEL).build()).getEntities(0);
+      assertTrue(first.hasLabel());
+      assertFalse(first.hasId());
+      assertFalse(first.hasMinutes());
+      var projected = request("reader", "GET", "?columns=LABEL,MINUTES&active=true", null);
+      assertEquals(200, projected.statusCode());
+      assertEquals(json.readTree("[{\"label\":\"First\",\"minutes\":15}]"), json.readTree(projected.body()));
+      assertEquals(200, request("editor", "PATCH", "/" + id, "{\"description\":{\"value\":\"Keep\"}}").statusCode());
+      var update = UpdateRequest.newBuilder().setId(id).setActive(false);
+      assertEquals("Keep", grpc.update(update.build()).getDescription());
+      assertFalse(grpc.update(update.setClearDescription(Empty.getDefaultInstance()).build()).hasDescription());
+      assertEquals(1, grpc.find(FindRequest.newBuilder().setActive(false).build()).getEntitiesCount());
+      assertEquals(0, json.readTree(request("reader", "GET", "?active=true", null).body()).size());
+      grpc.update(update.setDescription("Clear").build());
+      assertEquals(200, request("editor", "PATCH", "/" + id, "{\"description\":{\"value\":null}}").statusCode());
+      assertFalse(grpc.find(FindRequest.getDefaultInstance()).getEntities(0).hasDescription());
+   }
+
+   @Test
+   void rejectedInputsDoNotWrite() throws Exception
+   {
+      assertEquals(400, request("editor", "PATCH", "/" + id, "{\"id\":99999,\"label\":{\"value\":\"Other\"}}").statusCode());
+      assertEquals(400, request("partner-a", "POST", "", "{\"label\":\"\",\"minutes\":15}").statusCode());
+      assertEquals(400, request("editor", "PATCH", "/" + id, "{\"description\":null}").statusCode());
+      assertEquals(400, request("reader", "GET", "?columns=INVALID", null).statusCode());
+      assertEquals(404, request("editor", "PATCH", "/99999", "{\"label\":{\"value\":\"Other\"}}").statusCode());
+      denied(Status.Code.INVALID_ARGUMENT, () -> rpc("editor").find(FindRequest.newBuilder().addColumnsValue(99).build()));
+      denied(Status.Code.NOT_FOUND, () -> rpc("editor").update(UpdateRequest.newBuilder().setId(99999).build()));
+      assertEquals(1, count("example_entity"));
+      assertEquals(1, count("fmz_outbox"));
+   }
+
+   @Test
+   void liveReloadChangesGrpcAccessAndRevokesOldToken() throws Exception
+   {
+      var security = app.getBean(ClientSecurity.class);
+      var original = Files.readString(clients);
+      var old = rpc("partner-a");
+      try
+      {
+         Files.writeString(clients, original.replace("rest: [\"POST /entities\"]",
+               "grpc: [\"/example.v1.Entities/Create\"]"));
+         assertTrue(security.refresh());
+         assertEquals(403, request("partner-a", "POST", "", CREATE).statusCode());
+         var create = CreateRequest.newBuilder().setLabel("Second").setMinutes(10).build();
+         assertTrue(old.create(create).getActive());
+         tokens.put("partner-a", SecretSource.generateToken());
+         assertTrue(security.refresh());
+         denied(Status.Code.UNAUTHENTICATED, () -> old.create(create));
+         assertFalse(rpc("partner-a").create(create.toBuilder().setActive(false).build()).getActive());
+         assertEquals(3, count("fmz_outbox"));
+         editorOffline = true;
+         assertFalse(security.refresh());
+         assertEquals(503, request("editor", "GET", "", null).statusCode());
+         denied(Status.Code.UNAVAILABLE, () -> rpc("editor").find(FindRequest.getDefaultInstance()));
+         assertEquals(200, request("reader", "GET", "", null).statusCode());
+      }
+      finally
+      {
+         editorOffline = false;
+         Files.writeString(clients, original);
+         assertTrue(security.refresh());
+      }
+   }
+}

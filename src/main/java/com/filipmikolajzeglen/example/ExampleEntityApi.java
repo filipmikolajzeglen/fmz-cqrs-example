@@ -8,7 +8,7 @@ import com.filipmikolajzeglen.security.ClientApi;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
-/** Synchronous server adapters. The server selects a route after routing the request. */
+/** Fixed server-side bindings shared by the MVC controller and gRPC service. */
 @Component
 @Profile("client-api")
 public record ExampleEntityApi(ClientApi api)

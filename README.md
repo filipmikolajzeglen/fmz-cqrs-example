@@ -302,7 +302,7 @@ mvn clean test
 
 ## Partner permissions over REST and gRPC
 
-Download the [Polish HTML presentation](docs/fmz-cqrs.html) and open it locally. Spring profile `client-api` enables `ExampleClientConfiguration` and `ExampleEntityApi`. This example provides synchronous adapter methods after the server matches a route. It does not start HTTP or gRPC servers.
+Download the [Polish HTML presentation](docs/fmz-cqrs.html) and open it locally. Spring profile `client-api` enables `ExampleClientConfiguration` and `ExampleEntityApi`. Spring MVC and gRPC Java serve the same three operations through the existing client policy.
 
 ```properties
 spring.profiles.active=client-api
@@ -329,3 +329,79 @@ var result = api.findGrpc("partner-b", authorization, dto);
 `authorization` contains the complete Bearer header. The adapter uses the fixed path `/example.v1.Entities/Find`. Switching to `findRest` with the same client is denied. A search grant does not establish record ownership. Apply the appropriate domain filters before pagination.
 
 `ExampleClientSpec` starts PostgreSQL, reads this YAML with a test secret source and checks database and outbox effects. `PublicApiSpec` compiles the public DTOs without implementation classes. Running `mvn test` here does not require a live Vault.
+
+### Run both servers
+
+`ExampleApplication` enables the `client-api` profile. Spring MVC on `127.0.0.1:8080` and gRPC Java on `127.0.0.1:9090` share one dispatcher, database and policy. Run these PowerShell 7 commands in the repository root using Java 21, Maven, Docker, the local FMZ libraries and a dedicated terminal session. Maven generates the client and service base from [entities.proto](src/main/proto/entities.proto).
+
+For a local trial only, add the `local-secrets` profile. The script generates separate in-memory tokens, starts a temporary database and keeps the terminal available for requests. Use disposable tokens only. Both listeners use plaintext on loopback. For external deployment, secure the transport with TLS, use Vault and configure database migrations.
+
+```powershell
+mvn clean verify
+if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+
+function New-FmzDemoToken {
+    $bytes = [System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
+    [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+','-').Replace('/','_')
+}
+$env:FMZ_DEMO_PARTNER_A = New-FmzDemoToken
+$env:FMZ_DEMO_PARTNER_B = New-FmzDemoToken
+$env:FMZ_DEMO_EDITOR = New-FmzDemoToken
+$env:FMZ_DEMO_READER = New-FmzDemoToken
+$env:POSTGRES_PASSWORD = New-FmzDemoToken
+$db = docker run --rm -d -e POSTGRES_PASSWORD -p 127.0.0.1::5432 postgres:16-alpine
+if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL failed' }
+$port = (docker port $db 5432/tcp).Split(':')[-1]
+$env:SPRING_DATASOURCE_URL = "jdbc:postgresql://127.0.0.1:$port/postgres"
+$env:SPRING_DATASOURCE_USERNAME = 'postgres'
+$env:SPRING_DATASOURCE_PASSWORD = $env:POSTGRES_PASSWORD
+$env:SPRING_JPA_HIBERNATE_DDL_AUTO = 'create'
+$env:SPRING_PROFILES_ACTIVE = 'local-secrets'
+$jar = (Get-ChildItem target/*-server.jar).FullName
+$app = Start-Process java -ArgumentList ('-jar "' + $jar + '"') -PassThru -NoNewWindow
+```
+
+Wait for `Started ExampleApplication` and use the same terminal. Use `create` only on the disposable database above. To use Vault in a new session, omit `local-secrets`, set `FMZ_SECURITY_VAULT_PROXY`, `FMZ_SECURITY_CLIENTS` and database credentials. The service loads the file on startup and refreshes it 30 seconds after each load finishes. Changing a local environment variable requires restarting the process.
+
+### HTTP and gRPC requests
+
+```powershell
+$base = 'http://127.0.0.1:8080/entities'
+$writer = @{'X-Client-Id'='partner-a'; Authorization="Bearer $env:FMZ_DEMO_PARTNER_A"}
+$reader = @{'X-Client-Id'='reader'; Authorization="Bearer $env:FMZ_DEMO_READER"}
+$editor = @{'X-Client-Id'='editor'; Authorization="Bearer $env:FMZ_DEMO_EDITOR"}
+$row = Invoke-RestMethod $base -Method Post -Headers $writer -ContentType 'application/json' -Body '{"label":"Demo","minutes":15}'
+Invoke-RestMethod "${base}?active=true&columns=LABEL,MINUTES" -Headers $reader
+Invoke-RestMethod "$base/$($row.id)" -Method Patch -Headers $editor -ContentType 'application/json' -Body '{"description":{"value":"Hello"}}'
+(Invoke-WebRequest $base -Headers $writer -SkipHttpErrorCheck).StatusCode  # 403
+```
+
+On `PATCH /entities/{id}` the optional body ID must match the path. Clear the description with `{"description":{"value":null}}`. `GET /entities` also accepts `id` and `minutes`. In gRPC, `optional` fields distinguish omission from `false` and `clearDescription: {}` clears the description.
+
+Use [grpcurl](https://github.com/fullstorydev/grpcurl) for command-line calls. The `-expand-headers` flag reads the token from the process environment. Both commands use the local Protobuf contract.
+
+```powershell
+$rpc = @('-plaintext','-import-path','src/main/proto','-proto','entities.proto','-expand-headers',
+         '-H','x-client-id: partner-b','-H','authorization: Bearer ${FMZ_DEMO_PARTNER_B}')
+grpcurl @rpc -d '{"active":true,"columns":["LABEL","MINUTES"]}' 127.0.0.1:9090 example.v1.Entities/Find
+grpcurl @rpc -d '{"label":"Denied","minutes":15}' 127.0.0.1:9090 example.v1.Entities/Create
+```
+
+The first call returns a projection. The second returns `PERMISSION_DENIED`. No default client has gRPC `Create` access. The test changes a copy of the file, checks a successful write and revokes the old token.
+
+| Condition | HTTP | gRPC |
+|---|---|---|
+| Missing, repeated or mismatched credentials | 401 | `UNAUTHENTICATED` |
+| Insufficient permission | 403 | `PERMISSION_DENIED` |
+| Secret unavailable | 503 | `UNAVAILABLE` |
+| Invalid input | 400 | `INVALID_ARGUMENT` |
+| Missing update target | 404 | `NOT_FOUND` |
+
+Stop the demo and close the dedicated terminal to discard the temporary environment variables.
+
+```powershell
+Stop-Process -Id $app.Id
+docker stop $db
+```
+
+Run `mvn test -Dtest=NetworkAuthorizationTest` for the network suite. It uses random ports, a Testcontainers PostgreSQL database and a local secret provider. It covers the 24 client, method and channel combinations as well as rotation, errors, projections, partial updates and absence of unauthorized outbox entries.

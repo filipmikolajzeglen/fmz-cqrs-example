@@ -2,6 +2,8 @@ package com.filipmikolajzeglen.example;
 
 import java.net.URI;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.util.Locale;
 
 import com.filipmikolajzeglen.cqrs.core.*;
 import com.filipmikolajzeglen.cqrs.core.event.EventPublishCommand;
@@ -20,10 +22,23 @@ import org.springframework.context.annotation.*;
 class ExampleClientConfiguration
 {
    @Bean
+   @Profile("!local-secrets")
    @ConditionalOnMissingBean(SecretSource.class)
    SecretSource vaultSecrets(@Value("${fmz.security.vault-proxy}") URI proxy)
    {
       return new VaultKvSource(proxy);
+   }
+
+   /** Explicit local demo mode. Keep credentials out of configuration files and command lines. */
+   @Bean
+   @Profile("local-secrets")
+   SecretSource localSecrets()
+   {
+      return ref -> {
+         String client = ref.substring(ref.lastIndexOf('/') + 1, ref.indexOf('#'));
+         String token = System.getenv("FMZ_DEMO_" + client.toUpperCase(Locale.ROOT).replace('-', '_'));
+         return new SecretSource.Secret(token, Instant.MAX);
+      };
    }
 
    @Bean
