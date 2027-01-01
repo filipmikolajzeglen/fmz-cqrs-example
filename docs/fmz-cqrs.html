@@ -1,172 +1,1424 @@
 <!doctype html>
-<html lang="pl"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FMZ CQRS — od żądania do zdarzenia</title>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FMZ CQRS — Jak działa katalog warsztatów?</title>
+<meta name="description" content="Od formularza do historii zmian. Pokaz działania bibliotek FMZ w aplikacji Java.">
 <style>
-*{box-sizing:border-box} :root{font-family:Arial,Helvetica,sans-serif;background:#101926;color:#112039;--ink:#112039;--dark:#102341;--a:#1254da;--warm:#faf8f1;--lime:#cafb72}
-body{margin:0;height:100dvh;display:grid;place-items:center;overflow:hidden}
-main{width:min(100vw,177.7777778dvh);aspect-ratio:16/9;position:relative;container-type:inline-size}
-.slide{display:none;position:absolute;inset:0;padding:4.6cqw 6cqw 6cqw;background:var(--warm);color:var(--ink);--accent:var(--a);--line:#c6cfd4;--muted:#41546a;--active:#dce7ff}
-.slide.active{display:flex;flex-direction:column;animation:open .24s ease-out}
-@keyframes open{from{opacity:.6;transform:translateY(.35cqw)}to{opacity:1;transform:none}}
-.dark,.blue{background:var(--dark);color:white;--accent:var(--lime);--line:#42536b;--muted:#c0cfe5;--active:#344c61}
-.blue{background:#123bbc;--line:#6382dc;--muted:#d0dffe;--active:#254fc7}
-h1,h2,h3,p,pre,dl,dd,ol,ul{margin:0}h1,h2,h3{letter-spacing:-.055em;line-height:1.04}
-h1{font-size:13.6cqw;letter-spacing:-.08em}h2{font-size:4.26cqw}h3{font-size:2.55cqw;letter-spacing:-.04em}
-p,li,td,th,dd,dt{font-size:1.9cqw;line-height:1.36}p,dd{color:var(--muted)}
-strong,b{color:var(--accent)}.kicker{font-size:1.12cqw;letter-spacing:.13em;text-transform:uppercase;font-weight:bold;margin-bottom:1.9cqw;color:var(--muted)}
-.content{flex:1;display:grid;align-content:center;gap:2.3cqw;min-height:0;padding-top:1.6cqw}
-.split{display:grid;grid-template-columns:1fr 1fr;gap:5.1cqw;align-items:start}
-.wide{grid-template-columns:1.4fr 1fr}.side{display:grid;gap:1.25cqw}
-big{font-size:5.75cqw;line-height:1;letter-spacing:-.06em;font-weight:700;color:var(--accent)}
-.lead{font-size:2.6cqw;letter-spacing:-.035em;line-height:1.23}
-code,pre{font-family:Consolas,'Courier New',monospace}
-pre{font-size:1.7cqw;line-height:1.5;letter-spacing:-.025em;white-space:pre-wrap;tab-size:3}pre em{color:var(--accent);font-style:normal;font-weight:700}
-pre i{color:var(--muted);font-style:normal}
-.line{border-top:1px solid var(--line);padding-top:1.3cqw}
-.letters{display:grid;grid-template-columns:repeat(4,1fr);margin:2cqw 0 4cqw}
-.letters div{font-size:1.8cqw;letter-spacing:-.025em;color:#dbe7ff}
-.letters strong{display:block;font-size:16cqw;color:white;line-height:1.05;letter-spacing:-.07em}
-.letters div:nth-child(2) strong,.letters div:nth-child(4) strong{color:var(--lime)}
-.cover .kicker{color:white;font-size:1.45cqw;letter-spacing:.12em;text-transform:none}
-.cover .content{padding:0}.cover h1{font-size:4.7cqw;letter-spacing:-.06em}
-button,select,a{font:inherit;color:inherit}button{background:none;border:none;cursor:pointer;padding:0;text-align:left}button:hover,a:hover{color:var(--accent)}:focus-visible{outline:.2cqw solid currentColor;outline-offset:.25cqw}
-.row{display:grid;grid-template-columns:6cqw 29cqw 1fr;gap:1.7cqw;align-items:baseline;border-top:1px solid var(--line);padding:1.32cqw 0;font-size:1.8cqw;line-height:1.24}
-.row span:last-child{color:var(--muted);font-size:1.65cqw}.row strong{font-weight:600}.rows{display:grid}
-.rows .row:last-child{border-bottom:1px solid var(--line)}.rows button:hover{background:var(--active)}
-table{border-collapse:collapse;width:100%;text-align:left}th,td{font-size:1.73cqw;padding:1.28cqw .6cqw;border-bottom:1px solid var(--line)}th{font-size:1.48cqw;color:var(--muted)}
-th:first-child,td:first-child{padding-left:0}td:first-child{font-weight:600}
-nav{position:absolute;z-index:5;left:6cqw;right:6cqw;bottom:2.2cqw;display:flex;align-items:center;gap:1.6cqw;font-size:1.16cqw;color:var(--muted);--accent:var(--a)}
-main:has(.active:is(.dark,.blue)) nav{color:#d7e4ff;--accent:var(--lime)}
-nav label{margin-right:auto;letter-spacing:.05em;font-weight:bold}
-nav button{padding:.35cqw 0}nav button:disabled{opacity:.35}#count{min-width:5.1cqw;text-align:center;font-variant-numeric:tabular-nums}
-#progress{height:.26cqw;background:#3c78ff;position:absolute;bottom:0;left:0;transition:width .2s}
-main:has(.active:is(.dark,.blue)) #progress{background:var(--lime)}
-fieldset{padding:0;border:0;margin:0;display:flex;gap:1.7cqw;align-items:baseline}
-legend{font-size:1.2cqw;letter-spacing:.04em;margin-bottom:.6cqw;color:var(--muted)}
-fieldset button{font-size:1.75cqw;line-height:1.6;border-bottom:.22cqw solid transparent}
-fieldset [aria-pressed=true]{color:var(--accent);border-color:currentColor;font-weight:bold}
-.choices{display:grid;gap:1.3cqw}.decision{font-size:4.05cqw;font-weight:bold;letter-spacing:-.05em;line-height:1.1;color:var(--accent)}
-#accessText{min-height:7.6cqw}.small{font-size:1.48cqw;line-height:1.34}.compact pre{font-size:1.5cqw}
-dialog{background:var(--warm);color:var(--ink);width:min(680px,94vw);padding:32px;border:0;max-height:90vh}
-dialog::backdrop{background:#0d1728b8}dialog h3{font-size:28px;margin-bottom:22px}
-dialog p,dialog li{font-size:19px;line-height:1.5}dialog ul{padding-left:1.5em;margin:10px 0 22px}dialog a{color:var(--a)}dialog button{margin-top:20px;font-weight:bold}aside{display:none}
-@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-@media print{@page{size:13.33333in 7.5in;margin:0}html,body{height:auto;overflow:visible;margin:0;display:block;background:white}
-main{width:100%;height:auto;aspect-ratio:auto}
-.slide,.slide.active{display:flex!important;position:relative;height:56.25cqw;flex-direction:column;break-after:page;print-color-adjust:exact;-webkit-print-color-adjust:exact;animation:none}nav,dialog,#progress{display:none!important}.slide:last-of-type{break-after:auto}}
-</style></head>
-<body><main aria-label="FMZ CQRS"><section class="slide blue cover" aria-label="FMZ CQRS"><div class="kicker">FMZ &nbsp; / &nbsp; Java 21</div><div class="content"><div class='letters'><div><strong>C</strong>Command</div><div><strong>Q</strong>Query</div><div><strong>R</strong>Responsibility</div><div><strong>S</strong>Segregation</div></div><h1>FMZ CQRS w praktyce</h1><p class='lead' style='color:white'>Od żądania klienta do zapisu i publikacji zdarzenia</p></div><aside><h3>FMZ CQRS</h3><b>Notatki dla prowadzącego</b><ul><li>Prześledzimy jedno żądanie utworzenia ExampleEntity i odczyt wybranych pól. Warto zapytać, co ma się stać, gdy baza zatwierdzi zapis, a odbiorca wiadomości będzie niedostępny.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example">fmz-cqrs-example</a></li></ul></aside></section>
-<section class="slide " aria-label="Droga jednego żądania"><div class="kicker">Plan spotkania</div><h2>Droga jednego żądania</h2><div class="content"><div class="rows"><button data-jump="3" class="row"><strong>03</strong><span>Komendy i zapytania</span><span>Kto zmienia stan, a kto może go odczytać?</span></button><button data-jump="5" class="row"><strong>05</strong><span>Model domenowy</span><span>Jak odróżnić pominięcie pola od jego wyczyszczenia?</span></button><button data-jump="7" class="row"><strong>07</strong><span>Odczyt danych</span><span>Które kolumny pobiera baza?</span></button><button data-jump="9" class="row"><strong>09</strong><span>Dostęp klienta</span><span>Czy partner może użyć tej samej metody przez gRPC?</span></button><button data-jump="12" class="row"><strong>12</strong><span>Transakcje i zdarzenia</span><span>Jak ponowić wysyłkę bez drugiego zapisu?</span></button></div></div><aside><h3>Droga jednego żądania</h3><b>Notatki dla prowadzącego</b><ul><li>Każdy wiersz prowadzi do odpowiedniej części. Na slajdach o odczycie i dostępie można zmieniać parametry demonstracji.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example">fmz-cqrs-example</a></li></ul></aside></section>
-<section class="slide dark" aria-label="Dispatcher rozdziela zapis i odczyt"><div class="kicker">Komendy i zapytania</div><h2>Dispatcher rozdziela zapis i odczyt</h2><div class="content"><div class="split"><div class="side"><big>execute</big><h3>Komenda zmienia stan</h3><pre>dispatcher.execute(command);</pre><p>Executor wykonuje operację. Komenda może zwrócić wynik, np. DTO z nadanym identyfikatorem.</p></div><div class="side"><big>perform</big><h3>Zapytanie odczytuje dane</h3><pre>dispatcher.perform(query,
-   ResultStrategy.all());</pre><p>Performer pobiera dane. Strategia określa, czy wywołujący oczekuje listy, strony lub pojedynczego wyniku.</p></div></div><p class="line">W przykładzie obie ścieżki korzystają z tej samej bazy PostgreSQL.</p></div><aside><h3>Dispatcher rozdziela zapis i odczyt</h3><b>Notatki dla prowadzącego</b><ul><li>CQRS rozdziela odpowiedzialność w kodzie. W tym przykładzie nie musimy synchronizować dwóch baz.</li><li>Kiedy zapytanie próbuje uruchomić komendę przez dispatcher, FMZ przerywa wywołanie.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-core/blob/master/src/main/java/com/filipmikolajzeglen/cqrs/core/Dispatcher.java">cqrs/core/Dispatcher.java</a></li></ul></aside></section>
-<section class="slide " aria-label="Co dzieje się po wywołaniu API?"><div class="kicker">Komendy i zapytania</div><h2>Co dzieje się po wywołaniu API?</h2><div class="content"><div class="rows"><div class="row"><strong>01</strong><span>Żądanie</span><span>Partner przekazuje nazwę i czas trwania w publicznym DTO.</span></div><div class="row"><strong>02</strong><span>Kontrola dostępu</span><span>Serwis weryfikuje klienta i prawo do POST /entities.</span></div><div class="row"><strong>03</strong><span>Assembler wejściowy</span><span>Tworzy wewnętrzną komendę i obiekt wartości ExampleLabel.</span></div><div class="row"><strong>04</strong><span>Executor</span><span>Zapisuje encję i zleca publikację zdarzenia w tej samej transakcji.</span></div><div class="row"><strong>05</strong><span>Assembler wyniku</span><span>Zwraca ExampleEntityDTO z identyfikatorem encji.</span></div></div></div><aside><h3>Co dzieje się po wywołaniu API?</h3><b>Notatki dla prowadzącego</b><ul><li>Przyjrzyjmy się granicy publicznego API. Klient zna tylko typy danych potrzebne do wywołania.</li><li>Dispatcher sprawdza również reguły wewnętrzne, gdy assembler przekazuje właściwą komendę.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandAssembler.java">example/ExampleEntityCreateCommandAssembler.java</a></li></ul></aside></section>
-<section class="slide dark compact" aria-label="Gdzie sprawdzamy poprawność danych?"><div class="kicker">Model domenowy</div><h2>Gdzie sprawdzamy poprawność danych?</h2><div class="content"><div class="split wide"><pre><em>public record</em> ExampleMinutes(int value)
+/* Grafit i miedź */
+:root {
+  color-scheme: dark;
+  --bg: #181b1f;
+  --plate: #2b2f35;
+  --ink: #fff6ea;
+  --a: #ffa46d;
+  --b: #ffdbab;
+  --line: #585857;
+  --sub: #ddd9d2;
+  --muted: #bbb9b6;
+  --mono: Consolas, "Liberation Mono", monospace;
+  --sans: "Segoe UI", Arial, sans-serif;
+  color: var(--ink);
+  background: #101113;
+  font: 16px/1.45 var(--sans);
+}
+* { box-sizing: border-box }
+body,h1,h2,h3,p,pre,figure,ol { margin: 0 }
+body { display: grid; min-height: 100dvh; place-items: center }
+#deck {
+  position: relative;
+  width: min(100vw, 177.777778dvh);
+  aspect-ratio: 16/9;
+  background: var(--bg);
+  container-type: inline-size;
+  isolation: isolate;
+  overflow: hidden;
+}
+.defs { position:absolute; width:0; height:0 }
+a { color:var(--a); text-underline-offset:.2em }
+button,a { -webkit-tap-highlight-color: transparent; touch-action: manipulation }
+button { font:inherit; border:0; background:none; color:inherit; padding:0; cursor:pointer }
+button:disabled { opacity:.28; cursor:default }
+button:enabled:hover, a:hover { color:var(--b) }
+:focus-visible { outline:2px solid var(--a); outline-offset:3px }
+.slide {
+  position:absolute;
+  inset:0;
+  display:none;
+  grid-template-rows: 2.4cqw auto minmax(0,1fr);
+  padding: 2.8cqw 5.4cqw 7cqw;
+  background: radial-gradient(ellipse at 86% 44%, #59422e2e, transparent 56%),var(--bg);
+}
+.slide.active { display:grid }
+header { display:flex; align-items:center; gap:1.75cqw; font:600 1.12cqw/1.2 var(--mono); letter-spacing:.075em; text-transform:uppercase; color:var(--muted) }
+.logo { color: var(--ink) }
+.logo i { color:var(--a); font-style:normal }
+.module { font-size:1.19cqw; font-weight:400; margin-left:auto; color:var(--a); text-transform:none; letter-spacing:.01em; white-space:pre }
+h2 { position:relative; font:650 3.73cqw/1.11 var(--sans); letter-spacing:-.034em; margin-top:2.34cqw; text-wrap:balance }
+h2::before { content:''; background:var(--a); width:.32cqw; height:.66em; position:absolute; left:-2cqw; top:50%; transform:translateY(-42%) }
+.body { display:grid; align-items:center; padding-top:1.65cqw; min-width:0 }
+.pair,.two,.points,.end { display:grid; grid-template-columns:1.055fr 1fr; gap:4.7cqw; align-items:center }
+.copy,.stack,.codeStory,.finalCode { display:grid; gap:1.85cqw; min-width:0; align-content:center }
+.stack { gap:2.25cqw }
+.copy { gap:1.9cqw }
+h3 { font-weight:620; font-size:2.12cqw; line-height:1.16; margin-bottom:.58cqw; letter-spacing:-.021em }
+p { color:var(--sub); font-size:1.79cqw; line-height:1.37; letter-spacing:-.011em; text-wrap:pretty }
+.lead { font-size:2.18cqw; line-height:1.31; letter-spacing:-.02em; color:var(--ink); text-wrap:pretty }
+.key { padding-top:1.31cqw; border-top:1px solid var(--line); font-size:1.67cqw; color:var(--b); line-height:1.38 }
+figure { margin:0; width:100%; min-width:0 }
+.art { width:100%; height:auto; display:block; overflow:visible; font-family:var(--sans) }
+.cover { grid-template-rows: 2.4cqw 1fr }
+.cover .body { padding-top:0; position:relative }
+.cover::after { content:''; position:absolute; inset:0 0 6.3cqw; background-image:radial-gradient(#ffe3bf30 .055cqw,transparent .08cqw); background-size:1.53cqw 1.53cqw; mask-image:linear-gradient(to right,transparent 30%,#000); pointer-events:none }
+.coverText { position:relative; z-index:2; justify-self:start }
+h1 { font:700 10.1cqw/.94 Arial,sans-serif; letter-spacing:-.043em }
+em { color:var(--a); font-style:normal }
+h1 em { display:block }
+.coverText p { color:var(--ink); font-size:2.63cqw; margin-top:2.65cqw; line-height:1.23; letter-spacing:-.027em }
+.hero { position:absolute; right:-2.2cqw; top:50%; translate:0 -50%; width:50.4cqw }
+small { color:var(--muted); display:block; font:600 1.16cqw/1.3 var(--mono); letter-spacing:.049em; text-transform:uppercase; margin-bottom:.95cqw }
+pre,code { font-family:var(--mono) }
+pre { font-size:1.7cqw; line-height:1.49; letter-spacing:-.025em; color:var(--ink); white-space:pre-wrap; overflow-wrap:anywhere; tab-size:3 }
+code { font-size:.94em; color:var(--b) }
+.snippet { min-width:0 }
+.snippet pre { color:var(--b) }
+.demo .snippet pre { font-size:2.1cqw }
+.demo .snippet:first-child pre { color:var(--ink) }
+.demo,.finalCode { border-left:1px solid var(--line); padding-left:3.4cqw }
+.demo p { font-size:1.62cqw }
+.codeStory { gap:3cqw }
+.codeStory pre.narrow { display:none }
+.codeStory pre { font-size:1.75cqw; color:var(--ink) }
+.points { padding-top:2cqw; border-top:1px solid var(--line); align-items:start; grid-template-columns:1fr 1fr }
+.points h3 { color:var(--b) }
+table { width:100%; border-collapse:collapse; text-align:left; font-size:1.78cqw; letter-spacing:-.015em; line-height:1.3 }
+th,td { padding:1.23cqw 1.45cqw 1.23cqw 0; border-bottom:1px solid var(--line); font-weight:400 }
+th:last-child,td:last-child { padding-right:0 }
+thead th { font:600 1.15cqw/1.25 var(--mono); letter-spacing:.055em; text-transform:uppercase; color:var(--muted); padding-top:0; padding-bottom:.8cqw }
+th[scope] { font-weight:600 }
+td { color:var(--sub) }
+td strong { color:var(--a); font-weight:600 }
+table + .key { padding-top:0; border:0 }
+.family td,.family th[scope] { padding-block:1.04cqw; font-size:1.64cqw }
+.family code { color:var(--b) }
+.compact { grid-template-columns:1fr 1fr; gap:6cqw }
+.projection td { color:var(--a) }
+.directory td,.directory th[scope] { padding-block:1.35cqw }
+.repo { font-size:1.75cqw; font-weight:600; justify-self:start }
+.finalCode { gap:3.2cqw }
+.finalCode pre { font-size:1.94cqw }
+.ending .lead { font-size:2.23cqw }
+/* The time bar is also a seek control for the entire presentation. */
+nav { position:absolute; bottom:0; left:5.4cqw; right:5.4cqw; height:5.6cqw; display:flex; align-items:center; gap:1.3cqw; color:var(--muted); font-size:1.21cqw; font-weight:500; line-height:1.3 }
+nav button { display:flex; align-items:center; justify-content:center; gap:.54cqw; min-height:2.6cqw }
+nav svg { width:1.53cqw; height:1.53cqw; flex:none }
+#play { color:var(--a); min-width:7.7cqw; justify-content:start }
+#full { margin-left:.36cqw }
+#prev,#next { width:2.6cqw }
+#position { font:1.26cqw var(--mono); color:var(--sub); white-space:nowrap; min-width:5.3cqw; text-align:center }
+#timing { font:1.15cqw var(--mono); margin-right:auto; font-variant-numeric:tabular-nums }
+#progress { appearance:none; padding:0; border:0; position:absolute; margin:0; width:100%; height:1.44cqw; top:-.72cqw; cursor:pointer; background:linear-gradient(to right,var(--a) var(--progress,0%),var(--line) 0) 0 center/100% .19cqw no-repeat }
+#progress::-webkit-slider-thumb { appearance:none; width:.82cqw; height:.82cqw; border-radius:50%; background:var(--a) }
+#progress::-moz-range-thumb { width:.82cqw; height:.82cqw; border:0; border-radius:50%; background:var(--a) }
+dialog { background:var(--bg); color:var(--ink); max-height:88dvh; width:min(94vw,870px); border:1px solid var(--line); padding:0; overscroll-behavior:contain }
+dialog::backdrop { background:#08090ad9 }
+.bar { display:flex; align-items:center; justify-content:space-between; gap:18px; position:sticky; top:0; padding:22px 30px; background:var(--bg); border-bottom:1px solid var(--line); z-index:2 }
+.bar strong { font-size:clamp(21px,2.1vw,30px); line-height:1.18; letter-spacing:-.026em }
+.bar button { font-size:16px; color:var(--a) }
+#notes,#chapters { padding:24px 30px 32px }
+dialog :is(p,pre,a,button) { font-size:17px; line-height:1.52 }
+dialog h3 { margin:24px 0 10px; font-size:19px }
+dialog pre { font:16px/1.5 var(--mono); background:#101215; padding:16px; margin:20px 0 12px; color:var(--b) }
+dialog a { display:block; padding:3px 0; overflow-wrap:anywhere }
+#chapters button { display:flex; align-items:baseline; gap:20px; text-align:left; width:100%; padding:8px 0; border-bottom:1px solid #444 }
+#chapters b { font:17px var(--mono); color:var(--a) }
+#chapters button[aria-current] { color:var(--b); font-weight:bold }
+#chapters p { margin:0 0 1.2em; color:var(--muted); font-size:15px }
+#chapters h3 { color:var(--a) }
+[hidden] { display:none!important }
+/* Motion only decorates information that is already on screen. */
+@keyframes enter { from { transform:translateY(.78cqw); opacity:0 } to { transform:none; opacity:1 } }
+@keyframes appear { from { opacity:0; transform:scale(.965) } to { opacity:1; transform:none } }
+@keyframes trace { to { stroke-dashoffset:-110 } }
+@keyframes slab { 50% { transform:translateY(-12px) } }
+@keyframes turn { to { transform:rotate(360deg) } }
+@keyframes iris { 50% { transform:rotate(15deg) scale(.91) } }
+@keyframes send { 0%,12% {transform:translateX(-90px)} 44%,100% {transform:translateX(90px)} }
+.active h2,.active .coverText { animation:enter .48s ease-out both }
+.active :is(.copy,.stack,.snippet,.points,.finalCode) { animation:enter .57s .08s ease-out both }
+.active figure { animation:appear .76s .04s ease-out both }
+.active .trace { stroke-dasharray:11 99; animation:trace 3s var(--d,0s) linear infinite }
+.active .slab,.active .float { animation:slab 5.2s var(--d,0s) ease-in-out infinite }
+.active .turn,.active .rotate { animation:turn 29s linear infinite }
+.active .aperture { animation:iris 6s ease-in-out infinite }
+.active .travel { animation:send 5.3s ease-in-out 2 both }
+.paused .active :is(.trace,.slab,.float,.turn,.rotate,.aperture,.travel) { animation-play-state:paused }
+@media(prefers-reduced-motion:reduce) { .slide * { animation:none!important } }
+
+/* Compact screens retain the same story in a single reading column. */
+@media screen and (max-aspect-ratio: 11/10), screen and (max-width: 580px) {
+  body { display:block }
+  #deck { width:100%; min-height:100dvh; aspect-ratio:auto; overflow:visible }
+  .slide { position:relative; min-height:100dvh; padding:24px 6vw 104px; grid-template-rows:auto auto 1fr; align-content:start }
+  header { gap:8px 16px; flex-wrap:wrap; font-size:12px; line-height:1.35 }
+  .module { width:100%; margin:0; font-size:13px; white-space:normal }
+  .body { padding-top:22px; align-items:start }
+  .pair,.two,.points,.end { grid-template-columns:100%; gap:28px }
+  .copy,.stack,.codeStory,.finalCode { gap:20px }
+  h2 { font-size:clamp(29px,6.6vw,46px); text-wrap:pretty; margin-top:28px }
+  h2::before { left:-3vw; width:3px; top:.49em }
+  h3 { font-size:21px; margin-bottom:6px }
+  .lead,.ending .lead { font-size:clamp(20px,4.7vw,27px) }
+  p,.key,.demo p { font-size:clamp(17px,3.8vw,22px) }
+  .key { padding-top:14px }
+  .cover { grid-template-rows:auto 1fr }
+  .cover .body { align-content:center; gap:12px; padding-top:26px }
+  .hero { position:static; translate:none; width:min(79vw,42vh); justify-self:center }
+  .coverText p { font-size:clamp(22px,5.5vw,36px); margin-top:20px }
+  h1 { font-size:clamp(36px,14vw,88px) }
+  h1 em { display:inline }
+  figure { width:min(100%,440px); justify-self:center }
+  .cover::after { display:none }
+  .codeStory small { letter-spacing:0; font-size:clamp(10px,3vw,13px) }
+  .codeStory pre { font-size:clamp(12px,3.54vw,17px); line-height:1.37 }
+  .codeStory { gap:16px }
+  .points { gap:16px }
+  small,thead th { font-size:13px; margin-bottom:8px }
+  pre,.codeStory pre,.demo .snippet pre,.finalCode pre,dialog pre { font-size:clamp(14px,3.8vw,18px) }
+  .points,.demo,.finalCode { padding:18px 0 0; border-top:1px solid var(--line); border-left:0 }
+  .repo { font-size:18px }
+  table { table-layout:fixed; overflow-wrap:anywhere; font-size:16px }
+  td,th,.family td,.family th[scope],.directory td,.directory th[scope] { padding-block:11px; font-size:clamp(14px,3.4vw,18px) }
+  thead th { font-size:12px; letter-spacing:.03em }
+  .family th:first-child { width:43% }
+  .family code { display:block; font-size:clamp(12px,3.2vw,17px) }
+  .directory,.directory tbody,.directory tr,.directory td,.directory th[scope] { display:block; width:100% }
+  .directory thead { display:none }
+  .directory th[scope] { border:none; padding:9px 0 3px; font-size:16px }
+  .directory td { padding:0 0 9px; font-size:clamp(12px,3.6vw,16px) }
+  #s16 th:first-child { width:25% }
+  #s16 th:nth-child(2) { width:43% }
+  #s16 td code { font-size:clamp(11px,3.2vw,15px) }
+  #s5 th:first-child { width:24% }
+  #s5 th:nth-child(2) { width:36% }
+  #s9 .points p { font-size:16px }
+  #s9 .snippet pre { display:none }
+  #s9 .snippet pre.narrow { display:block }
+  nav { position:fixed; inset:auto 0 0; background:#191c20; height:calc(65px + env(safe-area-inset-bottom)); gap:0; padding:0 3vw env(safe-area-inset-bottom); justify-content:space-between; z-index:4 }
+  nav button,#prev,#next { width:auto; min-width:38px; min-height:44px }
+  nav svg { height:21px; width:21px }
+  #play { min-width:40px; justify-content:center }
+  #position { font-size:15px; min-width:60px }
+  #timing,#play span,#full span,#more span,#toc span { display:none }
+  #progress { top:-10px; height:20px; left:0; background-size:100% 3px }
+  #progress::-webkit-slider-thumb { width:12px; height:12px }
+  .bar,#chapters,#notes { padding:16px }
+}
+@media print {
+  @page { size:13.33333in 7.5in; margin:0 }
+  html,body { display:block; height:auto; overflow:visible; margin:0; background:white }
+  #deck { width:100%; height:auto; aspect-ratio:auto; overflow:visible }
+  .slide,.slide.active { position:relative; display:grid!important; height:56.25cqw; break-after:page; print-color-adjust:exact; -webkit-print-color-adjust:exact }
+  .slide:last-of-type { break-after:auto }
+  * { animation:none!important; transition:none!important }
+  nav,dialog { display:none!important }
+}
+</style>
+</head>
+<body>
+<main id="deck" aria-label="FMZ CQRS w praktyce">
+<svg xmlns="http://www.w3.org/2000/svg" class="defs" aria-hidden="true"><defs><pattern id="grid" width="46" height="46" patternUnits="userSpaceOnUse"><path d="M46 0H0V46" fill="none" stroke="#fdd3b4" stroke-opacity=".14" stroke-width="1"/><circle cx="0" cy="0" r="2" fill="#ffb88a" opacity=".39"/></pattern></defs></svg>
+<div id="slides">
+<section class="slide cover" aria-label="FMZ CQRS" data-seconds="10" data-group="Katalog warsztatów" id="s1">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Katalog warsztatów</span><span class="module">Java 21</span></header>
+
+<div class="body">
+<div class="coverText"><h1>FMZ <em>CQRS</em></h1>
+<p>Co dzieje się po kliknięciu<br>„Dodaj warsztat”?</p></div>
+<figure class="hero">
+<svg role="img" aria-label="Warstwy aplikacji CQRS połączone ścieżkami danych" class="art" viewBox="0 0 600 520" xmlns="http://www.w3.org/2000/svg">
+<title>Warstwy aplikacji CQRS połączone ścieżkami danych</title><defs><linearGradient id="plane0" x2="95%" y2="100%"><stop stop-color="#302e30"/><stop offset="1" stop-color="#181c21"/></linearGradient><linearGradient id="plane1" x2="95%" y2="100%"><stop stop-color="#5d3b30"/><stop offset="1" stop-color="#181c21"/></linearGradient><linearGradient id="plane2" x2="95%" y2="100%"><stop stop-color="#383b43"/><stop offset="1" stop-color="#181c21"/></linearGradient></defs><g opacity=".36">
+<path d="M-160 420l550 -268M-160 140l550 268" fill="none" stroke="var(--line)" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-120 420l550 -268M-120 140l550 268" fill="none" stroke="var(--line)" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-80 420l550 -268M-80 140l550 268" fill="none" stroke="var(--line)" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-40 420l550 -268M-40 140l550 268" fill="none" stroke="var(--line)" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M0 420l550 -268M0 140l550 268" fill="none" stroke="var(--line)" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M40 420l550 -268M40 140l550 268" fill="none" stroke="var(--line)" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M80 420l550 -268M80 140l550 268" fill="none" stroke="var(--line)" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M120 420l550 -268M120 140l550 268" fill="none" stroke="var(--line)" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M160 420l550 -268M160 140l550 268" fill="none" stroke="var(--line)" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M200 420l550 -268M200 140l550 268" fill="none" stroke="var(--line)" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M240 420l550 -268M240 140l550 268" fill="none" stroke="var(--line)" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M280 420l550 -268M280 140l550 268" fill="none" stroke="var(--line)" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M320 420l550 -268M320 140l550 268" fill="none" stroke="var(--line)" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M360 420l550 -268M360 140l550 268" fill="none" stroke="var(--line)" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M400 420l550 -268M400 140l550 268" fill="none" stroke="var(--line)" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M440 420l550 -268M440 140l550 268" fill="none" stroke="var(--line)" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M480 420l550 -268M480 140l550 268" fill="none" stroke="var(--line)" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M520 420l550 -268M520 140l550 268" fill="none" stroke="var(--line)" stroke-width="0.9" stroke-linejoin="round" stroke-linecap="round" /></g>
+<path d="M40 444V335L300 185 562 317V443" fill="none" stroke="var(--line)" stroke-width="1.426" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M40 444V335L300 185 562 317V443" fill="none" stroke="var(--a)" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:0s"/>
+<path d="M56 444V323L300 185 562 317V443" fill="none" stroke="var(--line)" stroke-width="1.426" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M56 444V323L300 185 562 317V443" fill="none" stroke="var(--b)" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:-1.1s"/>
+<path d="M72 444V311L300 185 562 317V443" fill="none" stroke="var(--line)" stroke-width="1.426" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M72 444V311L300 185 562 317V443" fill="none" stroke="var(--a)" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:-2.2s"/>
+<path d="M310 16V505M104 146V369M518 146V369" fill="none" stroke="var(--line)" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 5"/>
+<g transform="translate(311 361) scale(1)" >
+<g class="slab" style="--i:0;--d:0s">
+<path d="M-207 0V17L0 118 207 17V0" fill="#23262a" stroke="#c8ae99" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M0 101V118" fill="none" stroke="#c8ae99" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M0 -101L207 0 0 101 -207 0Z" fill="url(#plane0)" stroke="#c8ae99" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-176 0L0 -86 176 0 0 86Z" fill="none" stroke="#c8ae99" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" opacity=".46"/>
+<path d="M-178 20v7" fill="none" stroke="#c8ae99" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-167 25.35v7" fill="none" stroke="#c8ae99" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-156 30.7v7" fill="none" stroke="#c8ae99" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-145 36.05v7" fill="none" stroke="#c8ae99" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-134 41.4v7" fill="none" stroke="#c8ae99" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-123 46.75v7" fill="none" stroke="#c8ae99" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-112 52.099999999999994v7" fill="none" stroke="#c8ae99" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="163" cy="30" r="2.3" fill="#c8ae99" stroke="none" stroke-width="2" />
+<circle cx="152" cy="35.35" r="2.3" fill="#c8ae99" stroke="none" stroke-width="2" />
+<circle cx="141" cy="40.7" r="2.3" fill="#c8ae99" stroke="none" stroke-width="2" />
+<g transform="matrix(.92 .45 -.92 .45 0 0)">
+<path d="M-56 -56H56V56H-56Z" fill="#23262a" stroke="#c8ae99" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-37 -56v-14" fill="none" stroke="#c8ae99" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(0)"/>
+<path d="M-37 -56v-25" fill="none" stroke="#c8ae99" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(90)"/>
+<path d="M-37 -56v-14" fill="none" stroke="#c8ae99" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(180)"/>
+<path d="M-37 -56v-25" fill="none" stroke="#c8ae99" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(270)"/>
+<path d="M-22 -56v-14" fill="none" stroke="#c8ae99" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(0)"/>
+<path d="M-22 -56v-25" fill="none" stroke="#c8ae99" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(90)"/>
+<path d="M-22 -56v-14" fill="none" stroke="#c8ae99" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(180)"/>
+<path d="M-22 -56v-25" fill="none" stroke="#c8ae99" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(270)"/>
+<path d="M-7 -56v-14" fill="none" stroke="#c8ae99" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(0)"/>
+<path d="M-7 -56v-25" fill="none" stroke="#c8ae99" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(90)"/>
+<path d="M-7 -56v-14" fill="none" stroke="#c8ae99" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(180)"/>
+<path d="M-7 -56v-25" fill="none" stroke="#c8ae99" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(270)"/>
+<path d="M8 -56v-14" fill="none" stroke="#c8ae99" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(0)"/>
+<path d="M8 -56v-25" fill="none" stroke="#c8ae99" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(90)"/>
+<path d="M8 -56v-14" fill="none" stroke="#c8ae99" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(180)"/>
+<path d="M8 -56v-25" fill="none" stroke="#c8ae99" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(270)"/>
+<path d="M23 -56v-14" fill="none" stroke="#c8ae99" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(0)"/>
+<path d="M23 -56v-25" fill="none" stroke="#c8ae99" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(90)"/>
+<path d="M23 -56v-14" fill="none" stroke="#c8ae99" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(180)"/>
+<path d="M23 -56v-25" fill="none" stroke="#c8ae99" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(270)"/>
+<path d="M38 -56v-14" fill="none" stroke="#c8ae99" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(0)"/>
+<path d="M38 -56v-25" fill="none" stroke="#c8ae99" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(90)"/>
+<path d="M38 -56v-14" fill="none" stroke="#c8ae99" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(180)"/>
+<path d="M38 -56v-25" fill="none" stroke="#c8ae99" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(270)"/>
+<path d="M-35 -20H35M-35 0H35M-35 20H35" fill="none" stroke="#c8ae99" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" /></g></g></g>
+<g transform="translate(311 256) scale(1)" >
+<g class="slab" style="--i:1;--d:-0.8s">
+<path d="M-207 0V17L0 118 207 17V0" fill="#4b291e" stroke="#f59f6b" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M0 101V118" fill="none" stroke="#f59f6b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M0 -101L207 0 0 101 -207 0Z" fill="url(#plane1)" stroke="#f59f6b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-176 0L0 -86 176 0 0 86Z" fill="none" stroke="#f59f6b" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" opacity=".46"/>
+<path d="M-178 20v7" fill="none" stroke="#f59f6b" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-167 25.35v7" fill="none" stroke="#f59f6b" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-156 30.7v7" fill="none" stroke="#f59f6b" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-145 36.05v7" fill="none" stroke="#f59f6b" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-134 41.4v7" fill="none" stroke="#f59f6b" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-123 46.75v7" fill="none" stroke="#f59f6b" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-112 52.099999999999994v7" fill="none" stroke="#f59f6b" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="163" cy="30" r="2.3" fill="#f59f6b" stroke="none" stroke-width="2" />
+<circle cx="152" cy="35.35" r="2.3" fill="#f59f6b" stroke="none" stroke-width="2" />
+<circle cx="141" cy="40.7" r="2.3" fill="#f59f6b" stroke="none" stroke-width="2" />
+<g transform="matrix(.92 .45 -.92 .45 0 0)">
+<path d="M-56 -56H56V56H-56Z" fill="#4b291e" stroke="#f59f6b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-37 -56v-14" fill="none" stroke="#f59f6b" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(0)"/>
+<path d="M-37 -56v-25" fill="none" stroke="#f59f6b" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(90)"/>
+<path d="M-37 -56v-14" fill="none" stroke="#f59f6b" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(180)"/>
+<path d="M-37 -56v-25" fill="none" stroke="#f59f6b" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(270)"/>
+<path d="M-22 -56v-14" fill="none" stroke="#f59f6b" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(0)"/>
+<path d="M-22 -56v-25" fill="none" stroke="#f59f6b" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(90)"/>
+<path d="M-22 -56v-14" fill="none" stroke="#f59f6b" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(180)"/>
+<path d="M-22 -56v-25" fill="none" stroke="#f59f6b" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(270)"/>
+<path d="M-7 -56v-14" fill="none" stroke="#f59f6b" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(0)"/>
+<path d="M-7 -56v-25" fill="none" stroke="#f59f6b" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(90)"/>
+<path d="M-7 -56v-14" fill="none" stroke="#f59f6b" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(180)"/>
+<path d="M-7 -56v-25" fill="none" stroke="#f59f6b" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(270)"/>
+<path d="M8 -56v-14" fill="none" stroke="#f59f6b" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(0)"/>
+<path d="M8 -56v-25" fill="none" stroke="#f59f6b" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(90)"/>
+<path d="M8 -56v-14" fill="none" stroke="#f59f6b" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(180)"/>
+<path d="M8 -56v-25" fill="none" stroke="#f59f6b" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(270)"/>
+<path d="M23 -56v-14" fill="none" stroke="#f59f6b" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(0)"/>
+<path d="M23 -56v-25" fill="none" stroke="#f59f6b" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(90)"/>
+<path d="M23 -56v-14" fill="none" stroke="#f59f6b" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(180)"/>
+<path d="M23 -56v-25" fill="none" stroke="#f59f6b" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(270)"/>
+<path d="M38 -56v-14" fill="none" stroke="#f59f6b" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(0)"/>
+<path d="M38 -56v-25" fill="none" stroke="#f59f6b" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(90)"/>
+<path d="M38 -56v-14" fill="none" stroke="#f59f6b" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(180)"/>
+<path d="M38 -56v-25" fill="none" stroke="#f59f6b" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(270)"/>
+<path d="M-35 -20H35M-35 0H35M-35 20H35" fill="none" stroke="#f59f6b" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" /></g></g></g>
+<g transform="translate(311 150) scale(1)" >
+<g class="slab" style="--i:2;--d:-1.6s">
+<path d="M-207 0V17L0 118 207 17V0" fill="#22272e" stroke="#ffd3ac" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M0 101V118" fill="none" stroke="#ffd3ac" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M0 -101L207 0 0 101 -207 0Z" fill="url(#plane2)" stroke="#ffd3ac" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-176 0L0 -86 176 0 0 86Z" fill="none" stroke="#ffd3ac" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" opacity=".46"/>
+<path d="M-178 20v7" fill="none" stroke="#ffd3ac" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-167 25.35v7" fill="none" stroke="#ffd3ac" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-156 30.7v7" fill="none" stroke="#ffd3ac" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-145 36.05v7" fill="none" stroke="#ffd3ac" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-134 41.4v7" fill="none" stroke="#ffd3ac" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-123 46.75v7" fill="none" stroke="#ffd3ac" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-112 52.099999999999994v7" fill="none" stroke="#ffd3ac" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="163" cy="30" r="2.3" fill="#ffd3ac" stroke="none" stroke-width="2" />
+<circle cx="152" cy="35.35" r="2.3" fill="#ffd3ac" stroke="none" stroke-width="2" />
+<circle cx="141" cy="40.7" r="2.3" fill="#ffd3ac" stroke="none" stroke-width="2" />
+<g transform="matrix(.92 .45 -.92 .45 0 0)">
+<path d="M-56 -56H56V56H-56Z" fill="#22272e" stroke="#ffd3ac" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-37 -56v-14" fill="none" stroke="#ffd3ac" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(0)"/>
+<path d="M-37 -56v-25" fill="none" stroke="#ffd3ac" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(90)"/>
+<path d="M-37 -56v-14" fill="none" stroke="#ffd3ac" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(180)"/>
+<path d="M-37 -56v-25" fill="none" stroke="#ffd3ac" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(270)"/>
+<path d="M-22 -56v-14" fill="none" stroke="#ffd3ac" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(0)"/>
+<path d="M-22 -56v-25" fill="none" stroke="#ffd3ac" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(90)"/>
+<path d="M-22 -56v-14" fill="none" stroke="#ffd3ac" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(180)"/>
+<path d="M-22 -56v-25" fill="none" stroke="#ffd3ac" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(270)"/>
+<path d="M-7 -56v-14" fill="none" stroke="#ffd3ac" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(0)"/>
+<path d="M-7 -56v-25" fill="none" stroke="#ffd3ac" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(90)"/>
+<path d="M-7 -56v-14" fill="none" stroke="#ffd3ac" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(180)"/>
+<path d="M-7 -56v-25" fill="none" stroke="#ffd3ac" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(270)"/>
+<path d="M8 -56v-14" fill="none" stroke="#ffd3ac" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(0)"/>
+<path d="M8 -56v-25" fill="none" stroke="#ffd3ac" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(90)"/>
+<path d="M8 -56v-14" fill="none" stroke="#ffd3ac" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(180)"/>
+<path d="M8 -56v-25" fill="none" stroke="#ffd3ac" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(270)"/>
+<path d="M23 -56v-14" fill="none" stroke="#ffd3ac" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(0)"/>
+<path d="M23 -56v-25" fill="none" stroke="#ffd3ac" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(90)"/>
+<path d="M23 -56v-14" fill="none" stroke="#ffd3ac" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(180)"/>
+<path d="M23 -56v-25" fill="none" stroke="#ffd3ac" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(270)"/>
+<path d="M38 -56v-14" fill="none" stroke="#ffd3ac" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(0)"/>
+<path d="M38 -56v-25" fill="none" stroke="#ffd3ac" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(90)"/>
+<path d="M38 -56v-14" fill="none" stroke="#ffd3ac" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(180)"/>
+<path d="M38 -56v-25" fill="none" stroke="#ffd3ac" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(270)"/>
+<text x="0" y="12" font-family="Consolas" font-weight="bold" font-size="38" text-anchor="middle" fill="#ffd3ac">FMZ</text></g></g></g>
+<path d="M104 150v210" fill="none" stroke="var(--line)" stroke-width="1.488" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M104 150v210" fill="none" stroke="var(--a)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:0s"/>
+<circle cx="104" cy="150" r="10.2" fill="none" stroke="var(--a)" stroke-width="1.3" />
+<circle cx="104" cy="150" r="4.2" fill="var(--a)" stroke="none" stroke-width="2" />
+<path d="M518 150v210" fill="none" stroke="var(--line)" stroke-width="1.488" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M518 150v210" fill="none" stroke="var(--a)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:-0.9s"/>
+<circle cx="518" cy="150" r="10.2" fill="none" stroke="var(--a)" stroke-width="1.3" />
+<circle cx="518" cy="150" r="4.2" fill="var(--a)" stroke="none" stroke-width="2" />
+<path d="M310 49v210" fill="none" stroke="var(--line)" stroke-width="1.488" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M310 49v210" fill="none" stroke="var(--a)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:-1.8s"/>
+<circle cx="310" cy="49" r="10.2" fill="none" stroke="var(--a)" stroke-width="1.3" />
+<circle cx="310" cy="49" r="4.2" fill="var(--a)" stroke="none" stroke-width="2" />
+<path d="M310 251v210" fill="none" stroke="var(--line)" stroke-width="1.488" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M310 251v210" fill="none" stroke="var(--a)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:-2.7s"/>
+<circle cx="310" cy="251" r="10.2" fill="none" stroke="var(--a)" stroke-width="1.3" />
+<circle cx="310" cy="251" r="4.2" fill="var(--a)" stroke="none" stroke-width="2" />
+</svg></figure>
+</div>
+<template>
+<p>FMZ to zestaw bibliotek dla aplikacji w Javie. W tej historii pracownia fotograficzna używa ich do obsługi katalogu. Warsztat jest przykładową interpretacją obiektu ExampleEntity z repozytorium. Przykład udostępnia serwery REST i gRPC, a sam formularz jest ilustracją.</p>
+<h3>Kod źródłowy</h3>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example" target="_blank" rel="noopener noreferrer">fmz-cqrs-example ↗</a></template>
+</section>
+
+<section class="slide " aria-label="Pracownia dodaje warsztat „Portret”" data-seconds="17" data-group="Katalog warsztatów" id="s2">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Katalog warsztatów</span><span class="module">Przykład</span></header>
+<h2>Pracownia dodaje warsztat „Portret”</h2>
+<div class="body">
+<div class="pair">
+<div class="copy"><p class="lead">Organizatorka wpisuje „Portret” i 45 minut. Po zapisaniu warsztat ma się pojawić w katalogu.</p>
+<p>Czytelnicy mają widzieć ofertę, a tylko uprawnione osoby mogą ją zmieniać. Każdy nowy warsztat powinien trafić do historii tylko raz.</p><p class="key">FMZ to zestaw bibliotek dla Javy. Pomaga programistom zapisać każdą z tych reguł w jednym miejscu.</p></div>
+<figure>
+<svg class="art" role="img" aria-label="Obiektyw aparatu i czas warsztatu" viewBox="0 0 600 420">
+<title>Obiektyw aparatu i czas warsztatu</title><rect x="1" y="1" width="598" height="418" fill="url(#grid)"/>
+<g transform="translate(300 208)" >
+<circle cx="0" cy="0" r="189" fill="none" stroke="var(--line)" stroke-width="2"/>
+<circle cx="0" cy="0" r="167" fill="var(--plate)" stroke="var(--a)" stroke-width="2"/>
+<circle cx="0" cy="0" r="155" fill="none" stroke="var(--line)" stroke-width="2"/>
+<circle cx="0" cy="0" r="126" fill="var(--bg)" stroke="var(--ink)" stroke-width="2"/>
+<g class="rotate">
+<path d="M0 -147v12" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(0)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(6)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(12)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(18)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(24)"/>
+<path d="M0 -147v12" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(30)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(36)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(42)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(48)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(54)"/>
+<path d="M0 -147v12" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(60)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(66)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(72)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(78)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(84)"/>
+<path d="M0 -147v12" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(90)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(96)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(102)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(108)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(114)"/>
+<path d="M0 -147v12" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(120)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(126)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(132)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(138)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(144)"/>
+<path d="M0 -147v12" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(150)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(156)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(162)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(168)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(174)"/>
+<path d="M0 -147v12" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(180)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(186)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(192)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(198)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(204)"/>
+<path d="M0 -147v12" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(210)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(216)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(222)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(228)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(234)"/>
+<path d="M0 -147v12" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(240)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(246)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(252)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(258)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(264)"/>
+<path d="M0 -147v12" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(270)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(276)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(282)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(288)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(294)"/>
+<path d="M0 -147v12" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(300)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(306)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(312)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(318)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(324)"/>
+<path d="M0 -147v12" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" transform="rotate(330)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(336)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(342)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(348)"/>
+<path d="M0 -143v5" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" transform="rotate(354)"/></g>
+<g class="aperture">
+<path d="M0 -121A121 121 0 0 1 85.56 -85.56L70 29 70 -29Z" fill="#44322a" stroke="var(--a)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="rotate(0)"/>
+<path d="M0 -121A121 121 0 0 1 85.56 -85.56L70 29 70 -29Z" fill="#654431" stroke="var(--a)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="rotate(45)"/>
+<path d="M0 -121A121 121 0 0 1 85.56 -85.56L70 29 70 -29Z" fill="#44322a" stroke="var(--a)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="rotate(90)"/>
+<path d="M0 -121A121 121 0 0 1 85.56 -85.56L70 29 70 -29Z" fill="#654431" stroke="var(--a)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="rotate(135)"/>
+<path d="M0 -121A121 121 0 0 1 85.56 -85.56L70 29 70 -29Z" fill="#44322a" stroke="var(--a)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="rotate(180)"/>
+<path d="M0 -121A121 121 0 0 1 85.56 -85.56L70 29 70 -29Z" fill="#654431" stroke="var(--a)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="rotate(225)"/>
+<path d="M0 -121A121 121 0 0 1 85.56 -85.56L70 29 70 -29Z" fill="#44322a" stroke="var(--a)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="rotate(270)"/>
+<path d="M0 -121A121 121 0 0 1 85.56 -85.56L70 29 70 -29Z" fill="#654431" stroke="var(--a)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" transform="rotate(315)"/></g>
+<circle cx="0" cy="0" r="78" fill="var(--bg)" stroke="var(--a)" stroke-width="2"/>
+<text x="0" y="9" fill="var(--ink)" text-anchor="middle" font-size="56" font-weight="600">45</text>
+<text x="0" y="43" fill="var(--a)" text-anchor="middle" font-size="23" font-weight="600">min</text></g>
+<path d="M17 76V18H75M525 18H583V76M17 344V402H75M525 402H583V344" fill="none" stroke="var(--b)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+</svg></figure></div>
+</div>
+<template>
+<p>Warsztat w naszym przykładzie ma nazwę, czas trwania, status aktywności i opcjonalny opis. W kodzie serwera nazwa to label, a czas trwania to minutes. Poniżej widać treść żądania wysyłanego przez aplikację organizatorki.</p><pre>POST /entities
+
 {
-   public ExampleMinutes
-   {
-      if (value &lt;= 0)
-      {
-         <em>throw new</em> InvalidValueException(
-            "minutes.positive",
-            "Expected a positive number of minutes");
-      }
-   }
-}</pre><div class="side"><h3>Czas musi być dodatni</h3><p>Konstruktor obiektu wartości odrzuca zero i liczby ujemne.</p><h3>Zapis w jednej kolumnie</h3><p>Konwerter JPA zapisuje liczbę całkowitą. Ograniczenie w tabeli sprawdza ten sam warunek.</p></div></div></div><aside><h3>Gdzie sprawdzamy poprawność danych?</h3><b>Notatki dla prowadzącego</b><ul><li>Wartość jest poprawna już po skonstruowaniu. Ten warunek obowiązuje także podczas tworzenia encji poza warstwą HTTP.</li><li>Przykład używa też walidacji DTO przed mapowaniem oraz wersji encji do kontroli równoległych zmian.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleMinutes.java">example/ExampleMinutes.java</a></li></ul></aside></section>
-<section class="slide " aria-label="Brak pola i wartość null mają różne skutki"><div class="kicker">Model domenowy</div><h2>Brak pola i wartość null mają różne skutki</h2><div class="content"><table><thead><tr><th>Aktualizacja opisu</th><th>Wartość w Javie</th><th>Skutek</th></tr></thead><tbody><tr><td><code>{}</code></td><td>Input.omitted()</td><td>Opis pozostaje bez zmian.</td></tr><tr><td><code>{"description": "ABC"}</code></td><td>Input.of("ABC")</td><td>Opis przyjmuje wartość ABC.</td></tr><tr><td><code>{"description": null}</code></td><td>Input.of(null)</td><td>Encja traci opis.</td></tr></tbody></table><p class="lead">Przy tworzeniu obiektu <b>Choice.useDefault()</b> pozwala domenie ustalić wartość domyślną. Nowy obiekt jest domyślnie aktywny.</p></div><aside><h3>Brak pola i wartość null mają różne skutki</h3><b>Notatki dla prowadzącego</b><ul><li>To trzy różne intencje użytkownika. Samo Optional nie wystarcza do ich rozróżnienia w jednej wartości.</li><li>Wyczyszczenie pola jest możliwe tylko tam, gdzie zezwalają na to reguły domenowe.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityUpdateCommandDTO.java">example/ExampleEntityUpdateCommandDTO.java</a></li></ul></aside></section>
-<section class="slide dark compact" aria-label="Jak wybór pól zmienia zapytanie?"><div class="kicker">Odczyt danych</div><h2>Jak wybór pól zmienia zapytanie?</h2><div class="content"><div class="split wide"><pre>var query = ExampleEntityQueryDTO.builder()
-   .withActive(Input.of(true))
-<em id="cols">   .withColumns(Input.of(List.of(
-      LABEL, MINUTES)))</em>
-   .build();
+  "label": "Portret",
+  "minutes": 45
+}</pre>
+<h3>Kod źródłowy</h3>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntity.java" target="_blank" rel="noopener noreferrer">ExampleEntity.java ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityRestController.java" target="_blank" rel="noopener noreferrer">ExampleEntityRestController.java ↗</a></template>
+</section>
 
-dispatcher.perform(query,
-   ResultStrategy.all());</pre><div class="side"><fieldset data-group="columns"><legend>Zakres odczytu</legend><button aria-pressed="true">Dwa pola</button><button aria-pressed="false">Cała encja</button></fieldset><div class="line"><pre id="sql"></pre></div><p class="small">Uproszczony SQL. Baza może użyć pola active w filtrze bez zwracania go w wyniku.</p></div></div><p class="line">Przykład bez profilu client-api. Po włączeniu ochrony DTO przekazujemy przez ClientApi.</p></div><aside><h3>Jak wybór pól zmienia zapytanie?</h3><b>Notatki dla prowadzącego</b><ul><li>Assembler przekłada nazwy pól na gettery. Zmień zakres odczytu. Wewnętrzny ExampleEntityQuery wywołuje optionally().columns(columns).</li><li>Przy wąskim wyborze Hibernate pobiera wybrane wartości, a FMZ tworzy częściowy obiekt poza kontekstem trwałości. Nie używamy go do aktualizacji.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityQuery.java">example/ExampleEntityQuery.java</a></li></ul></aside></section>
-<section class="slide " aria-label="Kursor pozwala wrócić do poprzedniej strony"><div class="kicker">Odczyt danych</div><h2>Kursor pozwala wrócić do poprzedniej strony</h2><div class="content"><div class="split wide"><div class="side"><pre>var strategy = ResultStrategy
-   .&lt;ExampleEntityDTO&gt;cursor(20);
+<section class="slide " aria-label="Druga aplikacja potrzebuje tych samych reguł" data-seconds="18" data-group="Katalog warsztatów" id="s3">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Katalog warsztatów</span><span class="module">fmz-cqrs-example</span></header>
+<h2>Druga aplikacja potrzebuje tych samych reguł</h2>
+<div class="body">
+<div class="pair">
+<div class="copy"><p class="lead">Panel pracowni wysyła dane przez REST. Teraz partner chce dodać warsztat ze swojego systemu przez gRPC.</p>
+<p>To dwa sposoby komunikacji z serwerem. Co się stanie, jeśli tylko jedna aplikacja odrzuci warsztat trwający zero minut?</p><p class="key">W FMZ obie drogi prowadzą do tej samej komendy. Wystarczy sprawdzić czas w jednym miejscu.</p></div>
+<figure>
+<svg class="art" role="img" aria-label="Dwa protokoły prowadzą do jednej operacji" viewBox="0 0 600 420">
+<title>Dwa protokoły prowadzą do jednej operacji</title><rect x="1" y="1" width="598" height="418" fill="url(#grid)"/>
+<path d="M94 111H204L284 209H487" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M94 111H204L284 209H487" fill="none" stroke="var(--a)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:0s"/>
+<path d="M94 307H204L284 209H487" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M94 307H204L284 209H487" fill="none" stroke="var(--b)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:-1.6s"/>
+<g transform="translate(94 111)" >
+<path d="M-28 -35H9L28 -16V35H-28Z" fill="var(--plate)" stroke="var(--ink)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M9 -35V-16H28" fill="var(--b)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-17 -6H15M-17 6H15M-17 18H4" fill="none" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" /></g>
+<g transform="translate(94 307)" >
+<path d="M0 -43L46 -20 0 3 -46 -20Z" fill="var(--a)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-46 -20L0 3V43L-46 20Z" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M46 -20L0 3V43L46 20Z" fill="var(--b)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /></g>
+<circle cx="284" cy="209" r="9" fill="var(--a)" stroke="var(--a)" stroke-width="2"/>
+<text x="94" y="47" fill="var(--b)" text-anchor="middle" font-size="24" font-weight="600">REST</text>
+<text x="94" y="391" fill="var(--b)" text-anchor="middle" font-size="24" font-weight="600">gRPC</text>
+<g transform="translate(477 209)" >
+<circle cx="0" cy="0" r="75" fill="var(--plate)" stroke="var(--a)" stroke-width="2"/>
+<path d="M0 -43L46 -20 0 3 -46 -20Z" fill="var(--a)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-46 -20L0 3V43L-46 20Z" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M46 -20L0 3V43L46 20Z" fill="var(--b)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /></g>
+<text x="477" y="326" fill="var(--ink)" text-anchor="middle" font-size="26" font-weight="600">Dodaj warsztat</text>
+<text x="477" y="105" fill="var(--a)" text-anchor="middle" font-size="24" font-weight="600">FMZ</text>
+</svg></figure></div>
+</div>
+<template>
+<p>API to zestaw operacji dostępnych dla innych programów. Tutaj Spring MVC obsługuje JSON przez HTTP, a gRPC korzysta z kontraktu Protobuf. Oba serwery przekazują dane do ExampleEntityApi. Każda trasa wymaga odrębnego sprawdzenia uprawnień.</p><pre>REST    POST /entities
+gRPC    /example.v1.Entities/Create</pre>
+<h3>Kod źródłowy</h3>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityApi.java" target="_blank" rel="noopener noreferrer">ExampleEntityApi.java ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityGrpcService.java" target="_blank" rel="noopener noreferrer">ExampleEntityGrpcService.java ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/proto/entities.proto" target="_blank" rel="noopener noreferrer">entities.proto ↗</a></template>
+</section>
 
-var page = dispatcher.perform(query,
-   strategy.orderedByDesc("minutes"));</pre><p>Wynik zawiera tokeny sąsiednich stron. Brak tokenu oznacza koniec listy w danym kierunku.</p></div><div class="side"><h3>Kolejna strona</h3><pre><em>page.getNextCursor()</em></pre><h3>Powrót</h3><pre><em>page.getPreviousCursor()</em></pre><p>Przekaż token do <code>cursor(20, token)</code> i zachowaj te same filtry oraz sortowanie.</p></div></div><p class="line">Przy równym czasie trwania identyfikator rozstrzyga kolejność rekordów.</p></div><aside><h3>Kursor pozwala wrócić do poprzedniej strony</h3><b>Notatki dla prowadzącego</b><ul><li>Pokazany kod dotyczy dispatchera bez profilu client-api. Przy paginacji kursorowej baza może potrzebować także technicznych kolumn sortowania. Assembler nadal kontroluje publiczny kształt odpowiedzi.</li><li>Warto rozróżnić przechodzenie po kluczach od niezmiennej migawki całego zbioru.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example">fmz-cqrs-example</a></li></ul></aside></section>
-<section class="slide dark" aria-label="Assembler opisuje publiczną metodę"><div class="kicker">Dostęp klienta</div><h2>Assembler opisuje publiczną metodę</h2><div class="content"><div class="split wide"><pre><em>@ApiOperation</em>(
-   value = "example-entity.create",
-   groups = "example-entity.manage",
-   target = ExampleEntityCreateCommand.class,
-   rest = "POST /entities",
-   grpc = "/example.v1.Entities/Create"
-)</pre><div class="side"><h3>Kontrakt pozostaje niezależny</h3><p>Adnotacja należy do klasy assemblera w serwisie. DTO kompiluje się bez implementacji komendy i bibliotek bezpieczeństwa.</p></div></div><p class="lead line">Dwa wejścia wywołujące tę samą komendę mogą mieć różne identyfikatory i osobne uprawnienia.</p></div><aside><h3>Assembler opisuje publiczną metodę</h3><b>Notatki dla prowadzącego</b><ul><li>Pokaż, że nazwa klasy wewnętrznej występuje wyłącznie w backendzie. Gdy kilka wejść używa tego samego target, nadanie prawa przez nazwę tego target jest niejednoznaczne i konfiguracja nie przejdzie walidacji.</li><li>Kod bez adnotacji można skonfigurować przez ApiCatalog.Builder.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandAssembler.java">example/ExampleEntityCreateCommandAssembler.java</a></li></ul></aside></section>
-<section class="slide " aria-label="Jakie żądania przejdą kontrolę?"><div class="kicker">Dostęp klienta</div><h2>Jakie żądania przejdą kontrolę?</h2><div class="content"><div class="split wide"><div class="choices"><fieldset data-group="client"><legend>Klient</legend><button aria-pressed="true">partner-a</button><button aria-pressed="false">partner-b</button><button aria-pressed="false">editor</button><button aria-pressed="false">reader</button></fieldset><fieldset data-group="verb"><legend>Operacja</legend><button aria-pressed="true">Create</button><button aria-pressed="false">Find</button><button aria-pressed="false">Update</button></fieldset><fieldset data-group="channel"><legend>Transport</legend><button aria-pressed="true">REST</button><button aria-pressed="false">gRPC</button></fieldset></div><div class="side" aria-live="polite"><div id="decision" class="decision"></div><pre id="route"></pre><p id="accessText"></p></div></div><p class="line small">Symulacja na podstawie clients.yml przy poprawnym tokenie. Reguła dotyczy wejścia do API. Serwis sprawdza jeszcze prawa wewnętrzne i dane żądania.</p></div><aside><h3>Jakie żądania przejdą kontrolę?</h3><b>Notatki dla prowadzącego</b><ul><li>Zacznij od partner-a i Create. Zmień tylko transport na gRPC, a następnie przejdź do partner-b i Find.</li><li>Pole rest lub grpc zawęża grupę do wyliczonych tras. Reader korzysta z jednej trasy bez grupy. Editor otrzymuje prawa przez nazwy komendy i zapytania.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/clients.yml">clients.yml</a></li></ul></aside></section>
-<section class="slide blue compact" aria-label="Co się zmienia po wymianie tokenu?"><div class="kicker">Dostęp klienta</div><h2>Co się zmienia po wymianie tokenu?</h2><div class="content"><div class="split wide"><pre>clients:
-  <em>partner-a:</em>
+<section class="slide " aria-label="CQRS oddziela zmiany od odczytu" data-seconds="22" data-group="Katalog warsztatów" id="s4">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Katalog warsztatów</span><span class="module">fmz-cqrs-core</span></header>
+<h2>CQRS oddziela zmiany od odczytu</h2>
+<div class="body">
+<div class="pair">
+<div class="copy">
+<div class="idea">
+<h3>„Dodaj warsztat” to komenda</h3>
+<p>Zmienia dane. W FMZ za wykonanie komendy odpowiada Executor.</p></div>
+<div class="idea">
+<h3>„Pokaż katalog” to zapytanie</h3>
+<p>Performer odczytuje dane. FMZ pilnuje, by zapytanie nie mogło uruchomić komendy.</p></div><p class="key">Dispatcher wybiera klasę, która obsłuży żądanie. Zapis i odczyt mogą korzystać z jednej bazy.</p></div>
+<figure>
+<svg class="art" role="img" aria-label="Dispatcher przekazuje komendę do executora, a zapytanie do performera" viewBox="0 0 600 420">
+<title>Dispatcher przekazuje komendę do executora, a zapytanie do performera</title><rect x="1" y="1" width="598" height="418" fill="url(#grid)"/>
+<path d="M134 210H236L328 100H468" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M134 210H236L328 100H468" fill="none" stroke="var(--a)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:0s"/>
+<path d="M134 210H236L328 309H468" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M134 210H236L328 309H468" fill="none" stroke="var(--b)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:-1.6s"/>
+<g transform="translate(134 210)" >
+<circle cx="0" cy="0" r="62" fill="var(--plate)" stroke="var(--a)" stroke-width="2"/>
+<path d="M-28 0H-5L23 -26M-5 0L23 26" fill="none" stroke="var(--a)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="-26" cy="0" r="5" fill="var(--b)" stroke="var(--b)" stroke-width="3"/></g>
+<text x="134" y="317" fill="var(--ink)" text-anchor="middle" font-size="25" font-weight="600">Dispatcher</text>
+<g transform="translate(468 100)" >
+<path d="M0 -43L46 -20 0 3 -46 -20Z" fill="var(--a)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-46 -20L0 3V43L-46 20Z" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M46 -20L0 3V43L46 20Z" fill="var(--b)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /></g>
+<g transform="translate(468 309)" >
+<g transform="translate(0 20)" >
+<path d="M-45 0v19a45 15 0 0 0 90 0V0" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /><ellipse cx="0" cy="0" rx="45" ry="15" fill="var(--plate)" stroke="var(--ink)" stroke-width="2"/>
+<circle cx="-30" cy="17" r="2" fill="var(--a)" stroke="var(--a)" stroke-width="1"/></g>
+<g transform="translate(0 0)" >
+<path d="M-45 0v19a45 15 0 0 0 90 0V0" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /><ellipse cx="0" cy="0" rx="45" ry="15" fill="var(--plate)" stroke="var(--ink)" stroke-width="2"/>
+<circle cx="-30" cy="17" r="2" fill="var(--a)" stroke="var(--a)" stroke-width="1"/></g>
+<g transform="translate(0 -20)" >
+<path d="M-45 0v19a45 15 0 0 0 90 0V0" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /><ellipse cx="0" cy="0" rx="45" ry="15" fill="var(--plate)" stroke="var(--ink)" stroke-width="2"/>
+<circle cx="-30" cy="17" r="2" fill="var(--a)" stroke="var(--a)" stroke-width="1"/></g></g>
+<text x="468" y="42" fill="var(--ink)" text-anchor="middle" font-size="26" font-weight="600">Executor</text>
+<text x="468" y="394" fill="var(--ink)" text-anchor="middle" font-size="26" font-weight="600">Performer</text>
+<text x="306" y="65" fill="var(--a)" text-anchor="middle" font-size="22" font-weight="600">execute</text>
+<text x="306" y="379" fill="var(--b)" text-anchor="middle" font-size="22" font-weight="600">perform</text>
+</svg></figure></div>
+</div>
+<template>
+<p>CQRS oznacza Command Query Responsibility Segregation. Dispatcher wybiera właściwą obsługę na podstawie typu operacji. Komenda może zwrócić wynik, choćby identyfikator utworzonego warsztatu. Zapytanie przyjmuje dodatkowo strategię wyniku.</p><pre>var created = dispatcher.execute(command);
+var entries = dispatcher.perform(query, ResultStrategy.all());</pre>
+<h3>Kod źródłowy</h3>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-core" target="_blank" rel="noopener noreferrer">fmz-cqrs-core ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java" target="_blank" rel="noopener noreferrer">ExampleEntityUsage.java ↗</a></template>
+</section>
+
+<section class="slide " aria-label="Czy partner może dodać warsztat?" data-seconds="20" data-group="Dodawanie warsztatu" id="s5">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Dodawanie warsztatu</span><span class="module">fmz-security</span></header>
+<h2>Czy partner może dodać warsztat?</h2>
+<div class="body">
+<div class="stack"><p class="lead">Serwer sprawdza, kto wysłał żądanie i czy wolno mu użyć wybranej metody. W obu próbach partner A podaje ten sam poprawny token, czyli swój tajny klucz.</p>
+<table class=""><thead>
+<tr><th>Klient</th><th>Droga do serwera</th><th>Decyzja</th></tr></thead><tbody>
+<tr><th scope="row">partner-a</th><td>REST · POST /entities</td><td><strong>Zgoda</strong> · warsztat powstaje</td></tr>
+<tr><th scope="row">partner-a</th><td>gRPC · Create</td><td>Odmowa · baza bez zmian</td></tr></tbody></table><p class="key">Pracownia może zezwolić na dodawanie przez REST i nadal blokować tę samą operację przez gRPC.</p></div>
+</div>
+<template>
+<p>Token jest sekretem potwierdzającym tożsamość klienta. ClientApi sprawdza parę identyfikatora i tokenu oraz trasę na podstawie katalogu operacji. W przykładzie partner-a ma dostęp do utworzenia wyłącznie przez REST. Można też przyznać uprawnienia według grupy albo nazwy komendy lub zapytania.</p><pre>clients:
+  partner-a:
     token-ref: "vault:kv/data/fmz/clients/partner-a#token"
     operations: [example-entity.create]
-    rest: ["POST /entities"]</pre><div class="side"><h3>Vault KV v2</h3><p>Serwis pobiera token i datę ważności przez własny Vault Proxy. W aktywnym zestawie przechowuje skrót tokenu.</p></div></div><p class="lead line">Każda instancja odrzuca stary token po odświeżeniu. Administrator może wymusić odczyt przez <b>ClientSecurity.refresh()</b>.</p></div><aside><h3>Co się zmienia po wymianie tokenu?</h3><b>Notatki dla prowadzącego</b><ul><li>Zadanie odświeża konfigurację 30 sekund po zakończeniu poprzedniego odczytu. Zestaw traci ważność po 60 sekundach od rozpoczęcia pobierania sekretów.</li><li>Brak jednego sekretu blokuje jego właściciela. Niepoprawny plik uprawnień blokuje wszystkich. Token nie trafia do metadanych operacji.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-security">fmz-security</a></li></ul></aside></section>
-<section class="slide dark" aria-label="Kiedy można powiadomić odbiorcę?"><div class="kicker">Transakcje i zdarzenia</div><h2>Kiedy można powiadomić odbiorcę?</h2><div class="content"><div class="split"><div class="side"><h3>Po zatwierdzeniu</h3><pre><em>context.afterCommit</em>(action);</pre><p>Serwis uruchamia lokalną akcję po zatwierdzeniu transakcji. Wycofanie zapisu anuluje akcję.</p><p>Awaria procesu może przerwać wykonanie.</p></div><div class="side"><h3>Z trwałym zapisem</h3><pre>context.execute(
-   <em>EventPublishCommand.of</em>(event));</pre><p>Executor zapisuje zdarzenie w Outboxie razem z encją. Po zatwierdzeniu worker może ponowić wysyłkę.</p></div></div><p class="line">Wspólna transakcja obejmuje zapis encji oraz wiadomości w bazie.</p></div><aside><h3>Kiedy można powiadomić odbiorcę?</h3><b>Notatki dla prowadzącego</b><ul><li>W przykładzie potwierdzenie lokalne wykorzystuje afterCommit. Dane, które mają przetrwać restart, przechodzą przez Outbox.</li><li>Sprawdź scenariusz, w którym komenda wewnętrzna kończy się błędem. Samo przechwycenie wyjątku przez zewnętrzną komendę nie przywraca możliwości zatwierdzenia wspólnej transakcji.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java">example/ExampleEntityCreateCommandExecutor.java</a></li></ul></aside></section>
-<section class="slide " aria-label="Co jeśli zginie potwierdzenie wysyłki?"><div class="kicker">Transakcje i zdarzenia</div><h2>Co jeśli zginie potwierdzenie wysyłki?</h2><div class="content"><div class="rows"><div class="row"><strong>01</strong><span>Zapis zlecenia</span><span>Baza zatwierdza encję oraz wiadomość example-entity.created.v1.</span></div><div class="row"><strong>02</strong><span>Pierwsza dostawa</span><span>Odbiorca zapisuje identyfikator wiadomości i efekt biznesowy we wspólnej transakcji.</span></div><div class="row"><strong>03</strong><span>Brak potwierdzenia</span><span>Nadawca ponawia wysyłkę z tym samym identyfikatorem.</span></div><div class="row"><strong>04</strong><span>Ponowna dostawa</span><span>Inbox rozpoznaje parę odbiorcy i wiadomości. Pomija drugi zapis.</span></div></div><p><b>Granica gwarancji</b> obejmuje efekt zapisany w tej samej transakcji co wpis Inboxa.</p></div><aside><h3>Co jeśli zginie potwierdzenie wysyłki?</h3><b>Notatki dla prowadzącego</b><ul><li>Transport może dostarczyć wiadomość ponownie. Nie obiecujemy jednokrotnego wykonania zewnętrznego wywołania HTTP.</li><li>Przykład używa transportu lokalnego do demonstracji Outboxa. Adapter KafkaInbox potrafi odtworzyć polecenie z rekordu konsumenta.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityLogCreationCommandExecutor.java">example/ExampleEntityLogCreationCommandExecutor.java</a></li></ul></aside></section>
-<section class="slide dark" aria-label="Jak prześledzić jedno żądanie w logach?"><div class="kicker">Transakcje i zdarzenia</div><h2>Jak prześledzić jedno żądanie w logach?</h2><div class="content"><pre>var execution = ExecutionContext.empty()
-      .with(ExampleEntityContext.CORRELATION_ID, requestId);
+    rest: ["POST /entities"]
 
-dispatcher.<em>withContext(execution)</em>.execute(command);</pre><div class="split line"><div class="side"><h3>W serwisie</h3><p>Wywołania zagnieżdżone widzą identyfikator korelacji. MDC udostępnia wybrane pola logerowi na czas wywołania.</p></div><div class="side"><h3>U odbiorcy</h3><p>Outbox zachowuje dozwolone metadane. Adapter Kafki przekazuje je w nagłówkach, a Inbox odtwarza kontekst.</p></div></div></div><aside><h3>Jak prześledzić jedno żądanie w logach?</h3><b>Notatki dla prowadzącego</b><ul><li>Identyfikator korelacji łączy wpisy logów. Nie stanowi dowodu tożsamości.</li><li>Odbiorca sprawdza własne uprawnienia. Do wiadomości ani MDC nie przekazujemy nagłówka Authorization.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleConfiguration.java">example/ExampleConfiguration.java</a></li></ul></aside></section>
-<section class="slide " aria-label="Od którego modułu zacząć?"><div class="kicker">Praca z kodem</div><h2>Od którego modułu zacząć?</h2><div class="content"><div class="rows"><div class="row"><strong>01</strong><span>fmz-cqrs-example</span><span>Prześledź ExampleEntityCreateCommandDTO i odczyt dwóch pól.</span></div><div class="row"><strong>02</strong><span>fmz-cqrs-core</span><span>Sprawdź zakres wywołań i kolejność polityk dispatchera.</span></div><div class="row"><strong>03</strong><span>fmz-values i fmz-assemblers</span><span>Zobacz, jak DTO wyraża zamiar zmiany i jak wraca wynik.</span></div><div class="row"><strong>04</strong><span>fmz-security i Vault</span><span>Zmień dozwoloną trasę klienta w clients.yml.</span></div><div class="row"><strong>05</strong><span>fmz-cqrs-persistence</span><span>Sprawdź projekcje oraz ponowienie dostawy przez Outbox.</span></div></div><p class="small">Adaptery Spring i Micronaut rejestrują dispatcher oraz integrację transakcyjną.</p></div><aside><h3>Od którego modułu zacząć?</h3><b>Notatki dla prowadzącego</b><ul><li>W repozytorium przykładu otwórz ExampleClientSpec i PublicApiSpec. Warto przejrzeć także testy nieudanych aktualizacji oraz zduplikowanych komunikatów.</li><li>Link do kodu znajduje się pod notatkami każdego slajdu.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example">fmz-cqrs-example</a></li></ul></aside></section>
-<section class="slide blue" aria-label="Jak sprawdzić nową metodę API?"><div class="kicker">Praca z kodem</div><h2>Jak sprawdzić nową metodę API?</h2><div class="content"><div class="split"><div class="side"><big>01</big><h3>Sprawdź odmowę</h3><p>Powtórz poprawne żądanie przez niedozwolony kanał. Sprawdź, czy baza i Outbox pozostały bez zmian.</p></div><div class="side"><big>02</big><h3>Sprawdź powtórzenie</h3><p>Po udanym zapisie dostarcz tę samą wiadomość dwa razy. Upewnij się, że odbiorca zapisał efekt tylko raz.</p></div></div><p class="lead line"><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example" target="_blank" rel="noopener">github.com/filipmikolajzeglen/fmz-cqrs-example</a></p></div><aside><h3>Jak sprawdzić nową metodę API?</h3><b>Notatki dla prowadzącego</b><ul><li>Na zakończenie pokaż te dwa scenariusze w testach. Pierwszy chroni granicę wejściową, drugi granicę między usługami.</li><li>Możesz wrócić do symulacji uprawnień i poprosić słuchaczy o wskazanie bezpiecznej konfiguracji dla nowego partnera.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example">fmz-cqrs-example</a></li></ul></aside></section><nav aria-label="Nawigacja"><label>FMZ CQRS</label>
-<button data-jump="2" title="Spis treści (T)">Spis treści</button>
-<button id="note" title="Notatki i źródła (N)">Notatki</button>
-<button id="full" title="Pełny ekran (F)">Pełny ekran</button>
-<button id="prev" aria-label="Poprzedni slajd">←</button><span aria-live="polite" id="count"></span>
-<button id="next" aria-label="Następny slajd">→</button></nav>
-<div id="progress"></div></main>
-<dialog id="notes"><div></div><p>Skróty klawiaturowe</p><p style="font-size:15px">Strzałki zmieniają slajd. T otwiera spis treści, N notatki, F pełny ekran. Ctrl+P drukuje wszystkie slajdy.</p><button id="close">Zamknij</button></dialog>
+REST → 201 Created
+gRPC → PERMISSION_DENIED</pre>
+<h3>Kod źródłowy</h3>
+<a href="https://github.com/filipmikolajzeglen/fmz-security" target="_blank" rel="noopener noreferrer">fmz-security ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/clients.yml" target="_blank" rel="noopener noreferrer">clients.yml ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/test/java/com/filipmikolajzeglen/example/NetworkAuthorizationTest.java" target="_blank" rel="noopener noreferrer">NetworkAuthorizationTest.java ↗</a></template>
+</section>
+
+<section class="slide " aria-label="Skąd serwer zna token partnera?" data-seconds="17" data-group="Dodawanie warsztatu" id="s6">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Dodawanie warsztatu</span><span class="module">fmz-security-vault</span></header>
+<h2>Skąd serwer zna token partnera?</h2>
+<div class="body">
+<div class="pair">
+<div class="copy"><p class="lead">W pliku z uprawnieniami serwer znajduje adres sekretu. Sam sekret pobiera z magazynu Vault.</p>
+<p>Kiedy pracownia wymieni token, serwer odświeży dane dostępu i odrzuci poprzedni token.</p><p class="key">Pracownia może wymienić sekret bez zmiany kodu i bez restartu aplikacji.</p></div>
+<figure>
+<svg role="img" aria-label="Poświadczenia klienta w Vault" class="art" viewBox="0 0 600 420" xmlns="http://www.w3.org/2000/svg">
+<title>Poświadczenia klienta w Vault</title><rect x="1" y="1" width="598" height="418" fill="url(#grid)"/>
+<path d="M105 208H469" fill="none" stroke="var(--line)" stroke-width="2.48" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M105 208H469" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:-1s"/><rect x="328" y="78" width="211" height="247" rx="17" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" /><rect x="345" y="94" width="177" height="215" rx="11" fill="var(--bg)" stroke="var(--line)" stroke-width="2" />
+<g transform="translate(433 200) scale(1)" >
+<circle cx="0" cy="0" r="65" fill="var(--plate)" stroke="var(--ink)" stroke-width="3" />
+<g class="turn">
+<path d="M0 -39V-54" fill="none" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(0)"/>
+<path d="M0 -39V-54" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(30)"/>
+<path d="M0 -39V-54" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(60)"/>
+<path d="M0 -39V-54" fill="none" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(90)"/>
+<path d="M0 -39V-54" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(120)"/>
+<path d="M0 -39V-54" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(150)"/>
+<path d="M0 -39V-54" fill="none" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(180)"/>
+<path d="M0 -39V-54" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(210)"/>
+<path d="M0 -39V-54" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(240)"/>
+<path d="M0 -39V-54" fill="none" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(270)"/>
+<path d="M0 -39V-54" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(300)"/>
+<path d="M0 -39V-54" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(330)"/>
+<path d="M-25 0H25M0 -25V25" fill="none" stroke="var(--a)" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="0" cy="0" r="11" fill="var(--b)" stroke="none" stroke-width="2" /></g></g>
+<g transform="translate(114 204) scale(1)" >
+<g class="float">
+<circle cx="-16" cy="0" r="50" fill="var(--bg)" stroke="var(--a)" stroke-width="17" />
+<path d="M34 0H135V24M101 0V24" fill="none" stroke="var(--a)" stroke-width="17" stroke-linejoin="round" stroke-linecap="round" /></g></g>
+<text x="145" y="332" fill="var(--ink)" font-family="var(--sans)" font-size="24" font-weight="600" text-anchor="middle" >Serwis FMZ</text>
+<text x="435" y="371" fill="var(--ink)" font-family="var(--sans)" font-size="23" font-weight="600" text-anchor="middle" >Vault KV v2</text>
+</svg></figure></div>
+</div>
+<template>
+<p>Adapter VaultKvSource pobiera token i datę jego ważności przez Vault Proxy. Odświeżenie dotyczy pojedynczej instancji. W profilu lokalnym przykład może zamiast Vaulta używać zmiennych środowiskowych. Ich zmiana wymaga ponownego uruchomienia.</p><pre>token-ref: "vault:kv/data/fmz/clients/partner-a#token"</pre>
+<h3>Kod źródłowy</h3>
+<a href="https://github.com/filipmikolajzeglen/fmz-security-vault" target="_blank" rel="noopener noreferrer">fmz-security-vault ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleClientConfiguration.java" target="_blank" rel="noopener noreferrer">ExampleClientConfiguration.java ↗</a></template>
+</section>
+
+<section class="slide " aria-label="Jak formularz staje się komendą?" data-seconds="22" data-group="Dodawanie warsztatu" id="s7">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Dodawanie warsztatu</span><span class="module">fmz-assemblers</span></header>
+<h2>Jak formularz staje się komendą?</h2>
+<div class="body">
+<div class="pair">
+<div class="copy">
+<div class="idea">
+<h3>Formularz zawiera nazwę i czas</h3>
+<p>Serwer zbiera te pola w obiekcie do wymiany danych. Programiści nazywają go DTO.</p></div>
+<div class="idea">
+<h3>Assembler tłumaczy dane</h3>
+<p>Z publicznego DTO tworzy wewnętrzną komendę. Po wykonaniu operacji drugi assembler przygotowuje odpowiedź.</p></div><p class="key">Partner może korzystać z formularza bez znajomości klas serwera.</p></div>
+<figure>
+<svg class="art" role="img" aria-label="Assembler tłumaczy dane w obu kierunkach" viewBox="0 0 600 420">
+<title>Assembler tłumaczy dane w obu kierunkach</title><rect x="1" y="1" width="598" height="418" fill="url(#grid)"/>
+<path d="M102 134H498" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M102 134H498" fill="none" stroke="var(--a)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:0s"/>
+<path d="M498 280H102" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M498 280H102" fill="none" stroke="var(--b)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:-1s"/>
+<g transform="translate(102 207)" >
+<path d="M-28 -35H9L28 -16V35H-28Z" fill="var(--plate)" stroke="var(--ink)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M9 -35V-16H28" fill="var(--b)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-17 -6H15M-17 6H15M-17 18H4" fill="none" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" /></g>
+<g transform="translate(498 207)" >
+<path d="M0 -43L46 -20 0 3 -46 -20Z" fill="var(--a)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-46 -20L0 3V43L-46 20Z" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M46 -20L0 3V43L46 20Z" fill="var(--b)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /></g>
+<text x="102" y="338" fill="var(--ink)" text-anchor="middle" font-size="24" font-weight="600">DTO</text>
+<text x="498" y="338" fill="var(--ink)" text-anchor="middle" font-size="24" font-weight="600">Komenda</text>
+<path d="M479 120L498 134 479 148M121 266L102 280 121 294" fill="none" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<g transform="translate(300 207)" >
+<circle cx="0" cy="0" r="65" fill="var(--plate)" stroke="var(--a)" stroke-width="2"/>
+<path d="M-25 -14H25L12 -27M25 14H-25L-12 27" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" /></g>
+<text x="300" y="80" fill="var(--ink)" text-anchor="middle" font-size="26" font-weight="600">Assembler</text>
+<text x="300" y="385" fill="var(--b)" text-anchor="middle" font-size="22" font-weight="600">odpowiedź do klienta</text>
+</svg></figure></div>
+</div>
+<template>
+<p>ExampleEntityCreateCommandAssembler wiąże publiczne DTO z komendą i assemblerem wyniku. Adnotacja ApiOperation opisuje metodę po stronie serwera. Publiczne DTO można kompilować bez wewnętrznej komendy i bibliotek bezpieczeństwa.</p><pre>public ExampleEntityCreateCommand assemble(ExampleEntityCreateCommandDTO dto)
+{
+   return new ExampleEntityCreateCommand(
+         new ExampleLabel(dto.getLabel()),
+         dto.getMinutes(), dto.getActive());
+}</pre>
+<h3>Kod źródłowy</h3>
+<a href="https://github.com/filipmikolajzeglen/fmz-assemblers" target="_blank" rel="noopener noreferrer">fmz-assemblers ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandAssembler.java" target="_blank" rel="noopener noreferrer">ExampleEntityCreateCommandAssembler.java ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandDTO.java" target="_blank" rel="noopener noreferrer">ExampleEntityCreateCommandDTO.java ↗</a></template>
+</section>
+
+<section class="slide " aria-label="Czy warsztat może trwać zero minut?" data-seconds="18" data-group="Dodawanie warsztatu" id="s8">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Dodawanie warsztatu</span><span class="module">fmz-values</span></header>
+<h2>Czy warsztat może trwać zero minut?</h2>
+<div class="body">
+<div class="two">
+<div class="copy"><p class="lead">Aplikacja zapisuje czas w osobnym typie. Można go utworzyć tylko z dodatniej liczby minut.</p>
+<p>Taki typ to obiekt wartości. Reguła obowiązuje przy dodawaniu warsztatu, przy edycji i przy odczycie z bazy.</p></div>
+<div class="copy demo">
+<div class="snippet"><small>Poprawny czas</small><pre><em>new</em> ExampleMinutes(45)</pre></div>
+<div class="snippet"><small>Błąd przed zapisem</small><pre><em>new</em> ExampleMinutes(0)</pre></div>
+<p>Próba utworzenia obiektu z zerem kończy się błędem <code>minutes.positive</code>.</p></div></div>
+</div>
+<template>
+<p>Taki obiekt nazywamy Value Object. To aplikacja określa, co znaczy poprawny czas. FMZ Values dostarcza InvalidValueException, a ScalarCodec i konwerter JPA pozwalają przenosić wartość jako pojedynczą liczbę. Baza danych w przykładzie ma również własny warunek minutes > 0.</p><pre>public record ExampleMinutes(int value) {
+   public ExampleMinutes {
+      if (value &lt;= 0) {
+         throw new InvalidValueException("minutes.positive",
+               "Expected a positive number of minutes");
+      }
+   }
+}</pre>
+<h3>Kod źródłowy</h3>
+<a href="https://github.com/filipmikolajzeglen/fmz-values" target="_blank" rel="noopener noreferrer">fmz-values ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleMinutes.java" target="_blank" rel="noopener noreferrer">ExampleMinutes.java ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleMinutesConverter.java" target="_blank" rel="noopener noreferrer">ExampleMinutesConverter.java ↗</a></template>
+</section>
+
+<section class="slide " aria-label="Co robi wykonawca komendy?" data-seconds="21" data-group="Dodawanie warsztatu" id="s9">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Dodawanie warsztatu</span><span class="module">fmz-cqrs-core   /   fmz-cqrs-persistence</span></header>
+<h2>Co robi wykonawca komendy?</h2>
+<div class="body">
+<div class="codeStory">
+<div class="snippet"><small>ExampleEntityCreateCommandExecutor</small><pre><em>var</em> entity = context.execute(DatabaseCommand.create(command.newEntity()));
+<em>var</em> id = <em>new</em> ExampleEntityId(entity.getId());
+
+context.execute(EventPublishCommand.of(<em>new</em> ExampleEntityCreatedEvent(id)));</pre><pre class="narrow"><em>var</em> entity = context.execute(
+    DatabaseCommand.create(
+        command.newEntity()));
+<em>var</em> id = <em>new</em> ExampleEntityId(
+    entity.getId());
+
+context.execute(EventPublishCommand.of(
+    <em>new</em> ExampleEntityCreatedEvent(id)));</pre></div>
+<div class="points">
+<div class="idea">
+<h3>Zapisuje warsztat</h3>
+<p>Baza nadaje mu identyfikator. Ten numer pozwala później odnaleźć warsztat.</p></div>
+<div class="idea">
+<h3>Zgłasza zdarzenie</h3>
+<p>„Warsztat powstał” to informacja o tym, co już się wydarzyło. Wystarczy przekazać identyfikator.</p></div></div></div>
+</div>
+<template>
+<p>To fragment metody execute. Klasa skupia się na kolejności operacji. Dostęp do bazy i trwałą publikację obsługują kolejne komendy. Zdarzenie ExampleEntityCreatedEvent ma własny typ i wersję. Przykład wykorzystuje lokalne dostarczanie, bez wymogu uruchomienia Kafki.</p><pre>@EventTopic("example-entity.created.v1")
+public record ExampleEntityCreatedEvent(@JsonValue ExampleEntityId id) implements Event</pre>
+<h3>Kod źródłowy</h3>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java" target="_blank" rel="noopener noreferrer">ExampleEntityCreateCommandExecutor.java ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreatedEvent.java" target="_blank" rel="noopener noreferrer">ExampleEntityCreatedEvent.java ↗</a></template>
+</section>
+
+<section class="slide " aria-label="Co się stanie po awarii serwera?" data-seconds="18" data-group="Dodawanie warsztatu" id="s10">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Dodawanie warsztatu</span><span class="module">fmz-cqrs-persistence</span></header>
+<h2>Co się stanie po awarii serwera?</h2>
+<div class="body">
+<div class="pair">
+<div class="copy"><p class="lead">Warsztat i wiadomość o jego utworzeniu trafiają do bazy w jednej transakcji.</p>
+<p>Baza zatwierdza oba zapisy razem albo wycofuje oba. Wiadomość czeka na wysyłkę w tabeli Outbox.</p><p class="key">Po ponownym uruchomieniu serwer wciąż wie, którą wiadomość ma dostarczyć.</p></div>
+<figure>
+<svg class="art" role="img" aria-label="Warsztat i zdarzenie trafiają do bazy razem" viewBox="0 0 600 420">
+<title>Warsztat i zdarzenie trafiają do bazy razem</title><rect x="1" y="1" width="598" height="418" fill="url(#grid)"/>
+<g transform="translate(300 204)" >
+<circle cx="0" cy="0" r="178" fill="none" stroke="var(--line)" stroke-width="2"/>
+<circle cx="0" cy="0" r="145" fill="var(--plate)" stroke="var(--a)" stroke-width="2"/>
+<g class="rotate">
+<path d="M0 -156V-166" fill="none" stroke="var(--b)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(0)"/>
+<path d="M0 -156V-166" fill="none" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(30)"/>
+<path d="M0 -156V-166" fill="none" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(60)"/>
+<path d="M0 -156V-166" fill="none" stroke="var(--b)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(90)"/>
+<path d="M0 -156V-166" fill="none" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(120)"/>
+<path d="M0 -156V-166" fill="none" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(150)"/>
+<path d="M0 -156V-166" fill="none" stroke="var(--b)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(180)"/>
+<path d="M0 -156V-166" fill="none" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(210)"/>
+<path d="M0 -156V-166" fill="none" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(240)"/>
+<path d="M0 -156V-166" fill="none" stroke="var(--b)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(270)"/>
+<path d="M0 -156V-166" fill="none" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(300)"/>
+<path d="M0 -156V-166" fill="none" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(330)"/></g>
+<g transform="translate(-64 -14)" >
+<path d="M0 -43L46 -20 0 3 -46 -20Z" fill="var(--a)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-46 -20L0 3V43L-46 20Z" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M46 -20L0 3V43L46 20Z" fill="var(--b)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /></g>
+<g transform="translate(64 -14)" >
+<path d="M-42 -28H42V28H-42Z" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-42 -28L0 5 42 -28M-42 28L-7 0M42 28L7 0" fill="none" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" /></g>
+<text x="0" y="70" fill="var(--ink)" text-anchor="middle" font-size="25" font-weight="600">Razem</text></g>
+<path d="M35 204H122" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M35 204H122" fill="none" stroke="var(--a)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:-1s"/>
+<path d="M478 204H565" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M478 204H565" fill="none" stroke="var(--a)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:-2s"/>
+<circle cx="35" cy="204" r="7" fill="var(--b)" stroke="var(--b)" stroke-width="1"/>
+<circle cx="565" cy="204" r="7" fill="var(--b)" stroke="var(--b)" stroke-width="1"/>
+</svg></figure></div>
+</div>
+<template>
+<p>Outbox oddziela zapis od dostarczenia. Nadawca ponawia nieudaną wysyłkę. Jeśli wystarczy jednorazowa akcja w działającym procesie, context.afterCommit uruchomi ją po zatwierdzeniu. Taka akcja nie zapewnia trwałego ponowienia po awarii.</p><pre>context.afterCommit(action);</pre>
+<h3>Kod źródłowy</h3>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-persistence" target="_blank" rel="noopener noreferrer">fmz-cqrs-persistence ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java" target="_blank" rel="noopener noreferrer">ExampleEntityCreateCommandExecutor.java ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityOutboxSender.java" target="_blank" rel="noopener noreferrer">ExampleEntityOutboxSender.java ↗</a></template>
+</section>
+
+<section class="slide " aria-label="Co otrzyma organizatorka?" data-seconds="18" data-group="Dodawanie warsztatu" id="s11">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Dodawanie warsztatu</span><span class="module">fmz-assemblers</span></header>
+<h2>Co otrzyma organizatorka?</h2>
+<div class="body">
+<div class="two">
+<div class="copy"><p class="lead">Po udanym zapisie aplikacja dostaje potwierdzenie i numer warsztatu.</p>
+<p>Assembler wybiera publiczne pola. Numer wersji rekordu pozostaje wewnątrz serwera.</p><p class="key">Pracownia może zmienić sposób przechowywania danych bez zmiany formularza.</p></div>
+<div class="snippet"><small>Przykładowa odpowiedź REST · 201 Created</small><pre>{
+  "id": 17,
+  "label": "Portret",
+  "minutes": 45,
+  "active": <em>true</em>
+}</pre></div></div>
+</div>
+<template>
+<p>StandardMapper opisuje, skąd pochodzi każde pole i dokąd trafia. Numer 17 jest przykładowy. Pole active ma wartość true, gdy klient pozostawia decyzję komendzie. W tym przykładzie assembler wyniku działa jeszcze wewnątrz transakcji. Błąd mapowania wycofa również zapis do Outboxa.</p><pre>.from(ExampleEntity::getLabel)
+   .sortableAs("label")
+   .nullSafe()
+   .convertWith(ExampleLabel::value)
+   .to(ExampleEntityDTO::setLabel)
+.ignore(ExampleEntity::getVersion)</pre>
+<h3>Kod źródłowy</h3>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityDTOAssembler.java" target="_blank" rel="noopener noreferrer">ExampleEntityDTOAssembler.java ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityDTO.java" target="_blank" rel="noopener noreferrer">ExampleEntityDTO.java ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-assemblers" target="_blank" rel="noopener noreferrer">fmz-assemblers ↗</a></template>
+</section>
+
+<section class="slide " aria-label="Dwie dostawy, jeden wpis w historii" data-seconds="20" data-group="Historia zmian" id="s12">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Historia zmian</span><span class="module">fmz-cqrs-persistence</span></header>
+<h2>Dwie dostawy, jeden wpis w historii</h2>
+<div class="body">
+<div class="pair">
+<div class="copy"><p class="lead">Moduł historii zapisał utworzenie warsztatu, ale potwierdzenie odbioru zaginęło. Nadawca wysyła wiadomość ponownie.</p>
+<p>Inbox to rejestr odebranych wiadomości. Po identyfikatorze rozpoznaje, że ten odbiorca już przetworzył wiadomość.</p><p class="key">W historii „Portretu” nadal widnieje jeden wpis.</p></div>
+<figure>
+<svg class="art" role="img" aria-label="Jedno ID wiadomości, dwie dostawy i jeden wpis" viewBox="0 0 600 420">
+<title>Jedno ID wiadomości, dwie dostawy i jeden wpis</title><rect x="1" y="1" width="598" height="418" fill="url(#grid)"/>
+<path d="M90 190H510" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M90 190H510" fill="none" stroke="var(--a)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:0s"/>
+<path d="M90 255H510" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M90 255H510" fill="none" stroke="var(--b)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:-1.5s"/>
+<g transform="translate(90 202)" >
+<g transform="translate(0 20)" >
+<path d="M-45 0v19a45 15 0 0 0 90 0V0" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /><ellipse cx="0" cy="0" rx="45" ry="15" fill="var(--plate)" stroke="var(--ink)" stroke-width="2"/>
+<circle cx="-30" cy="17" r="2" fill="var(--a)" stroke="var(--a)" stroke-width="1"/></g>
+<g transform="translate(0 0)" >
+<path d="M-45 0v19a45 15 0 0 0 90 0V0" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /><ellipse cx="0" cy="0" rx="45" ry="15" fill="var(--plate)" stroke="var(--ink)" stroke-width="2"/>
+<circle cx="-30" cy="17" r="2" fill="var(--a)" stroke="var(--a)" stroke-width="1"/></g>
+<g transform="translate(0 -20)" >
+<path d="M-45 0v19a45 15 0 0 0 90 0V0" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /><ellipse cx="0" cy="0" rx="45" ry="15" fill="var(--plate)" stroke="var(--ink)" stroke-width="2"/>
+<circle cx="-30" cy="17" r="2" fill="var(--a)" stroke="var(--a)" stroke-width="1"/></g></g>
+<g transform="translate(510 202)" >
+<g transform="translate(0 20)" >
+<path d="M-45 0v19a45 15 0 0 0 90 0V0" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /><ellipse cx="0" cy="0" rx="45" ry="15" fill="var(--plate)" stroke="var(--ink)" stroke-width="2"/>
+<circle cx="-30" cy="17" r="2" fill="var(--a)" stroke="var(--a)" stroke-width="1"/></g>
+<g transform="translate(0 0)" >
+<path d="M-45 0v19a45 15 0 0 0 90 0V0" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /><ellipse cx="0" cy="0" rx="45" ry="15" fill="var(--plate)" stroke="var(--ink)" stroke-width="2"/>
+<circle cx="-30" cy="17" r="2" fill="var(--a)" stroke="var(--a)" stroke-width="1"/></g>
+<g transform="translate(0 -20)" >
+<path d="M-45 0v19a45 15 0 0 0 90 0V0" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /><ellipse cx="0" cy="0" rx="45" ry="15" fill="var(--plate)" stroke="var(--ink)" stroke-width="2"/>
+<circle cx="-30" cy="17" r="2" fill="var(--a)" stroke="var(--a)" stroke-width="1"/></g></g>
+<g transform="translate(300 222)" >
+<g class="travel">
+<path d="M-42 -28H42V28H-42Z" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-42 -28L0 5 42 -28M-42 28L-7 0M42 28L7 0" fill="none" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" /></g></g>
+<text x="90" y="309" fill="var(--ink)" text-anchor="middle" font-size="25" font-weight="600">Outbox</text>
+<text x="510" y="309" fill="var(--ink)" text-anchor="middle" font-size="25" font-weight="600">Inbox</text>
+<text x="300" y="70" fill="var(--b)" text-anchor="middle" font-size="25" font-weight="600">Ta sama wiadomość</text>
+<text x="300" y="120" fill="var(--muted)" text-anchor="middle" font-size="21" font-weight="600">ID  7f12</text>
+<text x="300" y="382" fill="var(--a)" text-anchor="middle" font-size="28" font-weight="600">2 dostawy  /  1 wpis</text>
+</svg></figure></div>
+</div>
+<template>
+<p>Idempotencja oznacza tutaj, że kolejna dostawa nie powtarza zapisu. Inbox zapisuje identyfikator odbiorcy i ID wiadomości w tej samej transakcji co wpis dziennika. Gwarancja nie obejmuje zewnętrznych efektów, np. wysłania e-maila, ani dwóch osobnych komend klienta. ID na diagramie jest skrótem.</p>
+<h3>Kod źródłowy</h3>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityLogCreationCommandExecutor.java" target="_blank" rel="noopener noreferrer">ExampleEntityLogCreationCommandExecutor.java ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityEventSubscriber.java" target="_blank" rel="noopener noreferrer">ExampleEntityEventSubscriber.java ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-persistence" target="_blank" rel="noopener noreferrer">fmz-cqrs-persistence ↗</a></template>
+</section>
+
+<section class="slide " aria-label="Jak odnaleźć tę operację w logach?" data-seconds="20" data-group="Historia zmian" id="s13">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Historia zmian</span><span class="module">fmz-cqrs-core   /   fmz-cqrs-persistence</span></header>
+<h2>Jak odnaleźć tę operację w logach?</h2>
+<div class="body">
+<div class="pair">
+<div class="copy"><p class="lead">Serwis może oznaczyć wszystkie kroki dodawania warsztatu tym samym numerem, na przykład c934.</p>
+<p>ExecutionContext przenosi go między krokami. Wybrane dane trafiają do wiadomości i wracają u odbiorcy.</p><p class="key">Gdy organizatorka zgłosi problem, zespół wyszuka c934 w dzienniku aplikacji i prześledzi operację.</p></div>
+<figure>
+<svg class="art" role="img" aria-label="Identyfikator c934 łączy żądanie z jego skutkami" viewBox="0 0 600 420">
+<title>Identyfikator c934 łączy żądanie z jego skutkami</title><rect x="1" y="1" width="598" height="418" fill="url(#grid)"/>
+<path d="M84 203H300" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M84 203H300" fill="none" stroke="var(--a)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:-1s"/>
+<path d="M300 203H516" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M300 203H516" fill="none" stroke="var(--b)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:0s"/>
+<text x="300" y="54" fill="var(--ink)" text-anchor="middle" font-size="25" font-weight="600">Identyfikator operacji</text>
+<g transform="translate(84 203)" >
+<circle cx="0" cy="0" r="65" fill="var(--plate)" stroke="var(--a)" stroke-width="2"/>
+<path d="M-28 -35H9L28 -16V35H-28Z" fill="var(--plate)" stroke="var(--ink)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M9 -35V-16H28" fill="var(--b)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-17 -6H15M-17 6H15M-17 18H4" fill="none" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" /></g>
+<text x="84" y="109" fill="var(--muted)" text-anchor="middle" font-size="23" font-weight="600">Serwis</text>
+<text x="84" y="323" fill="var(--a)" text-anchor="middle" font-size="28" font-weight="600">c934</text>
+<g transform="translate(300 203)" >
+<circle cx="0" cy="0" r="65" fill="var(--plate)" stroke="var(--a)" stroke-width="2"/>
+<g transform="translate(0 20)" >
+<path d="M-45 0v19a45 15 0 0 0 90 0V0" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /><ellipse cx="0" cy="0" rx="45" ry="15" fill="var(--plate)" stroke="var(--ink)" stroke-width="2"/>
+<circle cx="-30" cy="17" r="2" fill="var(--a)" stroke="var(--a)" stroke-width="1"/></g>
+<g transform="translate(0 0)" >
+<path d="M-45 0v19a45 15 0 0 0 90 0V0" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /><ellipse cx="0" cy="0" rx="45" ry="15" fill="var(--plate)" stroke="var(--ink)" stroke-width="2"/>
+<circle cx="-30" cy="17" r="2" fill="var(--a)" stroke="var(--a)" stroke-width="1"/></g>
+<g transform="translate(0 -20)" >
+<path d="M-45 0v19a45 15 0 0 0 90 0V0" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /><ellipse cx="0" cy="0" rx="45" ry="15" fill="var(--plate)" stroke="var(--ink)" stroke-width="2"/>
+<circle cx="-30" cy="17" r="2" fill="var(--a)" stroke="var(--a)" stroke-width="1"/></g></g>
+<text x="300" y="109" fill="var(--muted)" text-anchor="middle" font-size="23" font-weight="600">Outbox</text>
+<text x="300" y="323" fill="var(--a)" text-anchor="middle" font-size="28" font-weight="600">c934</text>
+<g transform="translate(516 203)" >
+<circle cx="0" cy="0" r="65" fill="var(--plate)" stroke="var(--a)" stroke-width="2"/>
+<path d="M-42 -28H42V28H-42Z" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-42 -28L0 5 42 -28M-42 28L-7 0M42 28L7 0" fill="none" stroke="var(--a)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" /></g>
+<text x="516" y="109" fill="var(--muted)" text-anchor="middle" font-size="23" font-weight="600">Odbiorca</text>
+<text x="516" y="323" fill="var(--a)" text-anchor="middle" font-size="28" font-weight="600">c934</text>
+</svg></figure></div>
+</div>
+<template>
+<p>Aplikacja musi ustawić identyfikator. To przykład wywołania wewnętrznego, a nie automatyczne zachowanie HTTP. MDC udostępnia wybrane pola logowaniu. Outbox zapisuje dozwolone metadane. Adapter Kafki może przekazać je w nagłówkach. Jedna operacja może wysłać kilka różnych wiadomości z tym samym correlationId.</p><pre>var execution = ExecutionContext.empty()
+      .with(ExampleEntityContext.CORRELATION_ID, requestId);
+return dispatcher.withContext(execution).execute(command);</pre>
+<h3>Kod źródłowy</h3>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleConfiguration.java" target="_blank" rel="noopener noreferrer">ExampleConfiguration.java ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java" target="_blank" rel="noopener noreferrer">ExampleEntityUsage.java ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityContext.java" target="_blank" rel="noopener noreferrer">ExampleEntityContext.java ↗</a></template>
+</section>
+
+<section class="slide " aria-label="Katalog potrzebuje tylko dwóch pól" data-seconds="19" data-group="Odczyt i edycja" id="s14">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Odczyt i edycja</span><span class="module">fmz-cqrs-persistence</span></header>
+<h2>Katalog potrzebuje tylko dwóch pól</h2>
+<div class="body">
+<div class="stack"><p class="lead">Czytelnik otwiera listę aktywnych warsztatów. Wystarczą nazwa i czas trwania. Taki wybór kolumn nazywamy projekcją.</p>
+<div class="two compact">
+<div class="snippet"><small>Zapytanie do bazy w uproszczeniu</small><pre><em>SELECT</em> label, minutes
+<em>FROM</em> example_entity
+<em>WHERE</em> active = <em>true</em>
+<em>ORDER BY</em> label</pre></div>
+<table class="projection"><thead>
+<tr><th>Nazwa</th><th>Czas</th></tr></thead><tbody>
+<tr><th scope="row">Portret</th><td>45 min</td></tr>
+<tr><th scope="row">Światło</th><td>60 min</td></tr></tbody></table></div><p class="key">Baza sprawdza status warsztatu, ale zwraca tylko nazwę i czas. Pominięcie wyboru kolumn pozwala odczytać cały rekord.</p></div>
+</div>
+<template>
+<p>To projekcja. Assembler zamienia publiczne nazwy kolumn na metody odczytu pól encji. Gdy klient pomija columns, zapytanie może odczytać całą encję. Poniższy fragment pomija dodatkowe filtry po ID i czasie trwania. Częściowego wyniku nie należy używać do aktualizacji.</p><pre>GET /entities?active=true&amp;columns=LABEL,MINUTES
+
+var query = DatabaseQuery.builder(ExampleEntity.class)
+      .optionally().columns(columns)
+      .property(ExampleEntity::getActive).optionally().equalTo(active)
+      .orderBy(ExampleEntity::getLabel, Order.Direction.ASC)
+      .build();
+return context.perform(query, resultStrategy);</pre>
+<h3>Kod źródłowy</h3>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityQuery.java" target="_blank" rel="noopener noreferrer">ExampleEntityQuery.java ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityQueryAssembler.java" target="_blank" rel="noopener noreferrer">ExampleEntityQueryAssembler.java ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/test/java/com/filipmikolajzeglen/example/NetworkAuthorizationTest.java" target="_blank" rel="noopener noreferrer">NetworkAuthorizationTest.java ↗</a></template>
+</section>
+
+<section class="slide " aria-label="Jedno zapytanie obsługuje listę i strony" data-seconds="18" data-group="Odczyt i edycja" id="s15">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Odczyt i edycja</span><span class="module">fmz-cqrs-core   /   fmz-cqrs-persistence</span></header>
+<h2>Jedno zapytanie obsługuje listę i strony</h2>
+<div class="body">
+<div class="pair">
+<div class="copy"><p class="lead">Katalog rośnie. Aplikacja może pobierać po 20 warsztatów na stronę.</p>
+<p>Kursor zapamiętuje miejsce w kolejności wyników. Dzięki niemu można przejść dalej lub wrócić.</p><p class="key">Filtr aktywnych warsztatów zostaje ten sam. Zmienia się sposób odbioru wyników.</p></div>
+<figure>
+<svg class="art" role="img" aria-label="Powrót do poprzedniej strony i pobranie kolejnej" viewBox="0 0 600 420">
+<title>Powrót do poprzedniej strony i pobranie kolejnej</title><rect x="1" y="1" width="598" height="418" fill="url(#grid)"/>
+<g transform="translate(84 200)" >
+<path d="M-40 -58H40V58H-40Z" fill="var(--plate)" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<text x="0" y="12" fill="var(--ink)" text-anchor="middle" font-size="36" font-weight="600">1</text></g>
+<g transform="translate(192 200)" >
+<path d="M-40 -58H40V58H-40Z" fill="var(--plate)" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<text x="0" y="12" fill="var(--ink)" text-anchor="middle" font-size="36" font-weight="600">2</text></g>
+<g transform="translate(300 200)" >
+<path d="M-40 -58H40V58H-40Z" fill="var(--a)" stroke="var(--a)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<text x="0" y="12" fill="var(--bg)" text-anchor="middle" font-size="36" font-weight="600">3</text></g>
+<g transform="translate(408 200)" >
+<path d="M-40 -58H40V58H-40Z" fill="var(--plate)" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<text x="0" y="12" fill="var(--ink)" text-anchor="middle" font-size="36" font-weight="600">4</text></g>
+<g transform="translate(516 200)" >
+<path d="M-40 -58H40V58H-40Z" fill="var(--plate)" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<text x="0" y="12" fill="var(--ink)" text-anchor="middle" font-size="36" font-weight="600">5</text></g>
+<path d="M300 127V92H408V127" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M300 127V92H408V127" fill="none" stroke="var(--a)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:0s"/>
+<path d="M300 273V308H192V273" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M300 273V308H192V273" fill="none" stroke="var(--b)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:-1s"/>
+<path d="M398 117L408 127 418 117" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M182 283L192 273 202 283" fill="none" stroke="var(--b)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" />
+<text x="355" y="51" fill="var(--a)" text-anchor="middle" font-size="24" font-weight="600">Następna</text>
+<text x="245" y="367" fill="var(--b)" text-anchor="middle" font-size="24" font-weight="600">Poprzednia</text>
+</svg></figure></div>
+</div>
+<template>
+<p>ResultStrategy określa kształt wyniku. Kod pokazuje wewnętrzny dispatcher. Przykładowy GET zwraca listę. Paginację demonstruje ExampleEntityUsage. Przy kontynuacji zachowaj te same filtry i kolejność. Kursor nie zamraża danych i nie przyznaje uprawnień.</p><pre>dispatcher.perform(query, ResultStrategy.all());
+
+dispatcher.perform(query, ResultStrategy.cursor(20));
+dispatcher.perform(query, ResultStrategy.cursor(20, nextToken));
+dispatcher.perform(query, ResultStrategy.cursor(20, previousToken));</pre>
+<h3>Kod źródłowy</h3>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java" target="_blank" rel="noopener noreferrer">ExampleEntityUsage.java ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-core" target="_blank" rel="noopener noreferrer">fmz-cqrs-core ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-persistence" target="_blank" rel="noopener noreferrer">fmz-cqrs-persistence ↗</a></template>
+</section>
+
+<section class="slide " aria-label="Pominięcie opisu nie powinno go usuwać" data-seconds="23" data-group="Odczyt i edycja" id="s16">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Odczyt i edycja</span><span class="module">fmz-values</span></header>
+<h2>Pominięcie opisu nie powinno go usuwać</h2>
+<div class="body">
+<div class="stack"><p class="lead">Redaktorka zmienia czas warsztatu. Co zrobić z opisem, który pominęła? Typ Input pozwala odróżnić trzy intencje.</p>
+<table class=""><thead>
+<tr><th>Czynność</th><th>W kodzie</th><th>Opis po zmianie</th></tr></thead><tbody>
+<tr><th scope="row">Pomija opis</th><td><code>Input.omitted()</code></td><td>Bez zmian</td></tr>
+<tr><th scope="row">Podaje opis</th><td><code>Input.of("Sala")</code></td><td>„Sala”</td></tr>
+<tr><th scope="row">Czyści pole</th><td><code>Input.of(null)</code></td><td>Zostaje usunięty</td></tr></tbody></table><p class="key">Przy tworzeniu warsztatu Choice pozwala zdać się na ustawienie domyślne. Jeśli organizatorka pominie status, warsztat będzie aktywny.</p></div>
+</div>
+<template>
+<p>Input wyraża obecność wartości przy edycji albo filtrowaniu. Choice pozwala pozostawić wybór wartości domyślnej odbiorcy. Kontrakt PATCH wymaga opakowania value, także przy jawnym usunięciu opisu.</p><pre>PATCH /entities/17
+
+{}
+{"description":{"value":"Sala"}}
+{"description":{"value":null}}
+
+// Tworzenie
+Choice.useDefault()
+Choice.of(false)</pre>
+<h3>Kod źródłowy</h3>
+<a href="https://github.com/filipmikolajzeglen/fmz-values" target="_blank" rel="noopener noreferrer">fmz-values ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityUpdateCommand.java" target="_blank" rel="noopener noreferrer">ExampleEntityUpdateCommand.java ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommand.java" target="_blank" rel="noopener noreferrer">ExampleEntityCreateCommand.java ↗</a></template>
+</section>
+
+<section class="slide " aria-label="Którą klasę trzeba zmienić?" data-seconds="21" data-group="Organizacja kodu" id="s17">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Organizacja kodu</span><span class="module">fmz-cqrs-example</span></header>
+<h2>Którą klasę trzeba zmienić?</h2>
+<div class="body">
+<div class="stack"><p class="lead">W projekcie warsztat nosi techniczną nazwę ExampleEntity. Końcówka nazwy klasy podpowiada, co można w niej zmienić.</p>
+<table class="directory"><thead>
+<tr><th>Zadanie</th><th>Klasa w projekcie</th></tr></thead><tbody>
+<tr><th scope="row">Przetłumaczyć formularz</th><td><code>ExampleEntityCreateCommandAssembler</code></td></tr>
+<tr><th scope="row">Zmienić przebieg zapisu</th><td><code>ExampleEntityCreateCommandExecutor</code></td></tr>
+<tr><th scope="row">Dodać filtr do katalogu</th><td><code>ExampleEntityQuery</code></td></tr>
+<tr><th scope="row">Zmienić publiczną odpowiedź</th><td><code>ExampleEntityDTOAssembler</code></td></tr></tbody></table></div>
+</div>
+<template>
+<p>Konwencja odróżnia DTO od operacji i jej wykonawcy. Proste operacje mogą zawierać własną metodę execute lub perform. W przykładzie aktualizacja jest AutonomousCommand, a wyszukiwanie AutonomousQuery. Nie wymagają osobnej klasy wykonawczej.</p><pre>ExampleEntityCreateCommand      →  ExampleEntityCreateCommandExecutor.execute
+ExampleEntityUpdateCommand      →  execute
+ExampleEntityQuery              →  perform</pre>
+<h3>Kod źródłowy</h3>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandAssembler.java" target="_blank" rel="noopener noreferrer">ExampleEntityCreateCommandAssembler.java ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java" target="_blank" rel="noopener noreferrer">ExampleEntityCreateCommandExecutor.java ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityQuery.java" target="_blank" rel="noopener noreferrer">ExampleEntityQuery.java ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityDTOAssembler.java" target="_blank" rel="noopener noreferrer">ExampleEntityDTOAssembler.java ↗</a></template>
+</section>
+
+<section class="slide " aria-label="Kto łączy wszystkie klasy?" data-seconds="20" data-group="Organizacja kodu" id="s18">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Organizacja kodu</span><span class="module">fmz-cqrs-spring   /   fmz-cqrs-micronaut</span></header>
+<h2>Kto łączy wszystkie klasy?</h2>
+<div class="body">
+<div class="pair">
+<div class="copy"><p class="lead">Spring i Micronaut pomagają tworzyć aplikacje w Javie. Adapter FMZ dla wybranego środowiska łączy zarejestrowane klasy z dispatcherem.</p>
+<p>Może też włączyć sprawdzanie danych, transakcje i logowanie, jeśli aplikacja je skonfiguruje.</p><p class="key">Kod dodawania warsztatu pozostaje skupiony na samym zadaniu.</p></div>
+<figure>
+<svg class="art" role="img" aria-label="Spring lub Micronaut łączy komponenty aplikacji" viewBox="0 0 600 420">
+<title>Spring lub Micronaut łączy komponenty aplikacji</title><rect x="1" y="1" width="598" height="418" fill="url(#grid)"/>
+<path d="M91 125H202L300 211H482" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M91 125H202L300 211H482" fill="none" stroke="var(--a)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:0s"/>
+<path d="M91 297H202L300 211H482" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M91 297H202L300 211H482" fill="none" stroke="var(--b)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace" style="--d:-1.6s"/>
+<g transform="translate(95 125)" >
+<circle cx="0" cy="0" r="51" fill="var(--plate)" stroke="var(--a)" stroke-width="2"/>
+<path d="M-22 0H22M0 -22V22M-14 -14L14 14M-14 14L14 -14" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" /></g>
+<g transform="translate(95 297)" >
+<circle cx="0" cy="0" r="51" fill="var(--plate)" stroke="var(--a)" stroke-width="2"/>
+<path d="M-22 0H22M0 -22V22M-14 -14L14 14M-14 14L14 -14" fill="none" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" /></g>
+<g transform="translate(482 211)" >
+<path d="M0 -43L46 -20 0 3 -46 -20Z" fill="var(--a)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M-46 -20L0 3V43L-46 20Z" fill="var(--plate)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M46 -20L0 3V43L46 20Z" fill="var(--b)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /></g>
+<circle cx="300" cy="211" r="9" fill="var(--a)" stroke="var(--a)" stroke-width="2"/>
+<text x="95" y="48" fill="var(--ink)" text-anchor="middle" font-size="25" font-weight="600">Spring</text>
+<text x="95" y="390" fill="var(--ink)" text-anchor="middle" font-size="25" font-weight="600">Micronaut</text>
+<text x="482" y="309" fill="var(--ink)" text-anchor="middle" font-size="25" font-weight="600">Dispatcher</text>
+<text x="300" y="161" fill="var(--b)" text-anchor="middle" font-size="22" font-weight="600">lub</text>
+</svg></figure></div>
+</div>
+<template>
+<p>Przykład korzysta ze Springa. Wymaga rejestracji odpowiednich komponentów, np. przez @Component i skanowanie pakietów. FMZ obsługuje także integrację z Micronautem. Oba adaptery korzystają z tych samych kontraktów komend i zapytań.</p><pre>@Configuration
+@EnableAutoConfiguration
+@ComponentScan
+@EnableCqrs
+public class ExampleConfiguration {
+   // Konfiguracja aplikacji
+}</pre>
+<h3>Kod źródłowy</h3>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleConfiguration.java" target="_blank" rel="noopener noreferrer">ExampleConfiguration.java ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-spring" target="_blank" rel="noopener noreferrer">fmz-cqrs-spring ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-micronaut" target="_blank" rel="noopener noreferrer">fmz-cqrs-micronaut ↗</a></template>
+</section>
+
+<section class="slide " aria-label="Partner przechodzi z REST na gRPC" data-seconds="20" data-group="Organizacja kodu" id="s19">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Organizacja kodu</span><span class="module">fmz-security   /   fmz-cqrs-example</span></header>
+<h2>Partner przechodzi z REST na gRPC</h2>
+<div class="body">
+<div class="stack"><p class="lead">Partner chce dodawać warsztaty przez gRPC. Wystarczy zmienić jedną regułę w pliku z uprawnieniami i odświeżyć konfigurację.</p>
+<table class=""><thead>
+<tr><th>Partner A</th><th>Przed zmianą</th><th>Po odświeżeniu</th></tr></thead><tbody>
+<tr><th scope="row">REST · POST /entities</th><td><strong>Może dodać</strong></td><td>Odmowa</td></tr>
+<tr><th scope="row">gRPC · Create</th><td>Odmowa</td><td><strong>Może dodać</strong></td></tr></tbody></table><p class="key">Test wysyła żądania do obu serwerów i potwierdza zmianę dostępu. Kod komendy i reguły warsztatu pozostają takie same.</p></div>
+</div>
+<template>
+<p>NetworkAuthorizationTest uruchamia serwery na losowych portach z PostgreSQL w Testcontainers i testowym źródłem sekretów. Scenariusz liveReloadChangesGrpcAccessAndRevokesOldToken modyfikuje kopię pliku, odświeża politykę i sprawdza również rotację tokenu.</p><pre>operations: [example-entity.create]
+
+# Przed zmianą
+rest: ["POST /entities"]
+
+# Po zastąpieniu pola rest
+grpc: ["/example.v1.Entities/Create"]
+
+mvn test -Dtest=NetworkAuthorizationTest</pre>
+<h3>Kod źródłowy</h3>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/clients.yml" target="_blank" rel="noopener noreferrer">clients.yml ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/test/java/com/filipmikolajzeglen/example/NetworkAuthorizationTest.java" target="_blank" rel="noopener noreferrer">NetworkAuthorizationTest.java ↗</a></template>
+</section>
+
+<section class="slide " aria-label="Które moduły przydadzą się w projekcie?" data-seconds="25" data-group="Organizacja kodu" id="s20">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Organizacja kodu</span><span class="module">Rodzina FMZ</span></header>
+<h2>Które moduły przydadzą się w projekcie?</h2>
+<div class="body">
+<div class="stack">
+<table class="family"><thead>
+<tr><th>Potrzeba aplikacji</th><th>Moduły FMZ</th></tr></thead><tbody>
+<tr><th scope="row">Oddzielić zapis od odczytu</th><td><code>fmz-cqrs-core</code></td></tr>
+<tr><th scope="row">Połączyć klasy ze środowiskiem aplikacji</th><td><code>fmz-cqrs-spring</code> lub <code>fmz-cqrs-micronaut</code></td></tr>
+<tr><th scope="row">Opisać wartości i przetłumaczyć dane</th><td><code>fmz-values</code> i <code>fmz-assemblers</code></td></tr>
+<tr><th scope="row">Pobierać dane i ponawiać wysyłkę</th><td><code>fmz-cqrs-persistence</code></td></tr>
+<tr><th scope="row">Sprawdzać dostęp i pobierać sekrety</th><td><code>fmz-security</code> i <code>fmz-security-vault</code></td></tr></tbody></table><p class="key">W projekcie fmz-cqrs-example zobaczysz te moduły w działającej aplikacji opartej na Springu.</p></div>
+</div>
+<template>
+<p>Zacznij od komendy lub zapytania i dobierz integrację do swojej aplikacji. Jeśli reguły i formaty danych zaczynają się powtarzać, sprawdź Values i Assemblers. Adapter Vault ma sens, gdy organizacja korzysta z tego magazynu sekretów. Każdy odsyłacz poniżej prowadzi do osobnego repozytorium.</p>
+<h3>Kod źródłowy</h3>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-core" target="_blank" rel="noopener noreferrer">fmz-cqrs-core ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-spring" target="_blank" rel="noopener noreferrer">fmz-cqrs-spring ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-micronaut" target="_blank" rel="noopener noreferrer">fmz-cqrs-micronaut ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-values" target="_blank" rel="noopener noreferrer">fmz-values ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-assemblers" target="_blank" rel="noopener noreferrer">fmz-assemblers ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-persistence" target="_blank" rel="noopener noreferrer">fmz-cqrs-persistence ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-security" target="_blank" rel="noopener noreferrer">fmz-security ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-security-vault" target="_blank" rel="noopener noreferrer">fmz-security-vault ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example" target="_blank" rel="noopener noreferrer">fmz-cqrs-example ↗</a></template>
+</section>
+
+<section class="slide ending" aria-label="Co zyskała pracownia?" data-seconds="18" data-group="Organizacja kodu" id="s21">
+<header><span class="logo">FMZ <i>/</i> CQRS</span><span>Organizacja kodu</span><span class="module">fmz-cqrs-example</span></header>
+<h2>Co zyskała pracownia?</h2>
+<div class="body">
+<div class="end">
+<div class="copy"><p class="lead">Obie aplikacje sprawdzają czas w jednym miejscu. Katalog pobiera tylko potrzebne pola. Powtórna dostawa nie dubluje wpisu w historii.</p><p class="key">Gdy zmienią się uprawnienia partnera, zespół wie, gdzie zajrzeć i który test uruchomić.</p><a class="repo" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/README.pl.md" target="_blank" rel="noopener noreferrer">Zobacz przykład w Javie ↗</a></div>
+<div class="finalCode">
+<div class="snippet"><small>Dodaj warsztat</small><pre>dispatcher.execute(command);</pre></div>
+<div class="snippet"><small>Pokaż katalog</small><pre>dispatcher.perform(query,
+   ResultStrategy.all());</pre></div></div></div>
+</div>
+<template>
+<p>Fragmenty pokazują interfejs dispatchera wewnątrz aplikacji. Żądania partnerów przechodzą wcześniej przez ClientApi. W polskim README znajdziesz instrukcje uruchomienia, przykładowe żądania i opis wymagań. Do prób sieciowych potrzebujesz Javy 21, Mavena, lokalnych bibliotek FMZ i Dockera.</p><pre>mvn test -Dtest=NetworkAuthorizationTest</pre>
+<h3>Kod źródłowy</h3>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example" target="_blank" rel="noopener noreferrer">fmz-cqrs-example ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java" target="_blank" rel="noopener noreferrer">ExampleEntityUsage.java ↗</a>
+<a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/test/java/com/filipmikolajzeglen/example/NetworkAuthorizationTest.java" target="_blank" rel="noopener noreferrer">NetworkAuthorizationTest.java ↗</a></template>
+</section>
+</div>
+<nav aria-label="Sterowanie prezentacją">
+  <input id="progress" type="range" min="0" step="0.1" value="0" aria-label="Pozycja w prezentacji">
+  <button id="play" title="Pauza lub wznowienie (spacja)" aria-label="Pauza">
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 4h5v16H5zM14 4h5v16h-5z"/></svg>
+    <span>Pauza</span>
+  </button>
+  <button id="prev" title="Poprzedni slajd (←)" aria-label="Poprzedni slajd"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <span id="position" aria-live="polite"></span>
+  <button id="next" title="Następny slajd (→)" aria-label="Następny slajd"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+  <span id="timing"></span>
+  <button id="toc" title="Spis treści (T)" aria-label="Spis treści" aria-haspopup="dialog">
+    <svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 5h2m3 0h13M3 12h2m3 0h13M3 19h2m3 0h13"/></svg><span>Spis treści</span>
+  </button>
+  <button id="more" title="Kod i źródła (K)" aria-label="Kod i źródła" aria-haspopup="dialog">
+    <svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" aria-hidden="true"><path d="M7 6l-5 6 5 6m10-12 5 6-5 6M14 3l-4 18"/></svg><span>Kod i źródła</span>
+  </button>
+  <button id="full" title="Pełny ekran (F)" aria-label="Pełny ekran">
+    <svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg><span>Pełny ekran</span>
+  </button>
+</nav>
+</main>
+<dialog id="panel" aria-labelledby="heading">
+  <div class="bar"><strong id="heading"></strong><button id="close" autofocus>Zamknij</button></div>
+  <div id="notes" hidden></div>
+  <div id="chapters" hidden>
+    <p>Spacja zatrzymuje i wznawia pokaz. Strzałki zmieniają slajdy. Skróty T, K i F otwierają spis treści, kod i pełny ekran. Ctrl+P drukuje wszystkie slajdy.</p>
+  </div>
+</dialog>
 <script>
-const $=q=>document.querySelector(q),slides=Array.from(document.querySelectorAll('.slide')),notes=$('#notes')
-let index=-1
-function show(n){
- index=Math.min(slides.length-1,Math.max(0,n||0))
- slides.forEach((s,i)=>s.classList.toggle('active',i===index))
- $('#prev').disabled=index===0;$('#next').disabled=index===slides.length-1
- $('#progress').style.width=((index+1)*100/slides.length)+'%'
- $('#count').textContent=(index+1)+' / '+slides.length
- if(location.hash!=='#'+(index+1))history.replaceState(null,'','#'+(index+1))
- notes.querySelector('div').innerHTML=slides[index].querySelector('aside').innerHTML
-}
-function toggle(){notes.open?notes.close():notes.showModal()}
-$('#prev').onclick=()=>show(index-1);$('#next').onclick=()=>show(index+1)
-$('#note').onclick=$('#close').onclick=toggle
-$('#full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
-document.onfullscreenchange=()=>$('#full').textContent=document.fullscreenElement?'Okno':'Pełny ekran'
-document.querySelectorAll('[data-jump]').forEach(x=>x.onclick=()=>show(Number(x.dataset.jump)-1))
-addEventListener('keydown',e=>{
- if(e.ctrlKey||e.altKey||e.metaKey)return
- let key=e.key.toLowerCase()
- if(key==='n'){toggle();return}
- if(notes.open)return
- if(key==='f')$('#full').click()
- if(key==='t')show(1)
- if(key==='home')show(0)
- if(key==='end')show(slides.length-1)
- if(key==='arrowright'||key==='pagedown'||(key===' '&&e.target.tagName!=='BUTTON')){e.preventDefault();show(index+1)}
- if(key==='arrowleft'||key==='pageup'){e.preventDefault();show(index-1)}
-})
-addEventListener('hashchange',()=>show(Number(location.hash.slice(1))-1))
-let start=0
-addEventListener('touchstart',e=>start=e.touches[0].clientX,{passive:true})
-addEventListener('touchend',e=>{let dx=e.changedTouches[0].clientX-start;if(!notes.open&&Math.abs(dx)>65)show(index+(dx<0?1:-1))},{passive:true})
-const choice={columns:0,client:0,verb:0,channel:0}
-function render(){
- $('#cols').style.display=choice.columns?'none':'inline'
- $('#sql').textContent='SELECT '+(choice.columns?'*':'label, minutes')+'\nFROM example_entity\nWHERE active = true\nORDER BY label ASC'
- const {client,verb,channel}=choice
- const allowed=[[[0],[]],[[],[1,2]],[[1,2],[1,2]],[[1],[]]][client][channel].includes(verb)
- $('#decision').textContent=allowed?'Dostęp':'Odmowa'
- $('#decision').style.color=allowed?'#096846':'#a73124'
- $('#route').textContent=channel?'/example.v1.Entities/'+['Create','Find','Update'][verb]:['POST /entities','GET /entities','PATCH /entities/{id}'][verb]
- $('#accessText').textContent=['Partner A może tworzyć obiekty wyłącznie przez REST.','Partner B ma dwie trasy gRPC w grupie zarządzania. Może wyszukiwać i aktualizować.','Editor ma prawa do zapytania i komendy aktualizacji w obu kanałach.','Reader ma tylko jedną trasę odczytu przez REST.'][client]
-}
-document.querySelectorAll('fieldset').forEach(group=>{
- const buttons=group.querySelectorAll('button')
- buttons.forEach((button,i)=>button.onclick=()=>{
-  buttons.forEach(b=>b.setAttribute('aria-pressed',String(b===button)))
-  choice[group.dataset.group]=i;render()
- })
-})
-render();show(Number(location.hash.slice(1))-1)
-</script></body></html>
+(function start(){
+  const $ = id => document.getElementById(id)
+  const slides = Array.from(document.querySelectorAll('.slide'))
+  const starts = [0]
+  for (const slide of slides) starts.push(starts.at(-1) + Number(slide.dataset.seconds))
+  const total = starts.at(-1)
+  const panel = $('panel')
+  const progress = $('progress')
+  const compact = matchMedia('(max-aspect-ratio: 11/10), (max-width: 580px)')
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  const format = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
+  const clamp = (n, min, max) => Math.min(max, Math.max(min, n))
+  const hashIndex = () => clamp((parseInt(location.hash.slice(1), 10) || 1) - 1, 0, slides.length - 1)
+  let index = -1
+  let elapsed = starts[hashIndex()]
+  let playing = true
+  let dragging = false
+  let lastTime = performance.now()
+  let group = ''
+  const entries = slides.map((slide, i) => {
+    if (slide.dataset.group !== group) {
+      group = slide.dataset.group
+      const heading = document.createElement('h3')
+      heading.textContent = group
+      $('chapters').append(heading)
+    }
+    const button = document.createElement('button')
+    const num = document.createElement('b')
+    num.textContent = String(i + 1).padStart(2, '0')
+    button.append(num, slide.getAttribute('aria-label'))
+    button.onclick = () => { panel.close(); jump(i) }
+    $('chapters').append(button)
+    return button
+  })
+
+  function running() {
+    return playing && !document.hidden && !panel.open && !dragging
+  }
+  function state() {
+    lastTime = performance.now()
+    const label = playing ? 'Pauza' : elapsed >= total ? 'Od początku' : 'Wznów'
+    $('play').querySelector('span').textContent = label
+    $('play').setAttribute('aria-label', label)
+    $('play').querySelector('path').setAttribute('d', playing ? 'M5 4h5v16H5zM14 4h5v16h-5z' : 'M6 3l14 9-14 9z')
+    $('deck').classList.toggle('paused', !running())
+  }
+  function display() {
+    const current = Math.min(slides.length - 1, starts.findLastIndex(time => time <= elapsed))
+    if (current !== index) {
+      if (index >= 0) {
+        slides[index].classList.remove('active')
+        entries[index].removeAttribute('aria-current')
+      }
+      index = current
+      slides[index].classList.add('active')
+      entries[index].setAttribute('aria-current','page')
+      $('position').textContent = `${index + 1} / ${slides.length}`
+      $('prev').disabled = index === 0
+      $('next').disabled = index === slides.length - 1
+      if (location.hash !== '#' + (index + 1)) history.replaceState(null, '', '#' + (index + 1))
+      window.scrollTo(0,0)
+    }
+    if (elapsed >= total && playing) {
+      playing = false
+      state()
+    }
+    const time = format(elapsed) + ' / ' + format(total)
+    if ($('timing').textContent !== time) $('timing').textContent = time
+    progress.value = elapsed
+    progress.style.setProperty('--progress', (elapsed / total * 100) + '%')
+    progress.setAttribute('aria-valuetext', `Slajd ${index + 1} z ${slides.length}, ${time}`)
+  }
+  function jump(i) {
+    elapsed = starts[clamp(i,0,slides.length-1)]
+    display()
+    state()
+  }
+  function play() {
+    if (elapsed === total) jump(0)
+    playing = !playing
+    state()
+  }
+  function tick() {
+    const now = performance.now()
+    if (running()) {
+      elapsed = Math.min(total,elapsed + (now - lastTime) / 1000)
+      display()
+      if (compact.matches && !reduced.matches && running()) {
+        const overflow = document.documentElement.scrollHeight - window.innerHeight
+        const part = (elapsed - starts[index]) / Number(slides[index].dataset.seconds)
+        if (overflow > 1) window.scrollTo(0,clamp((part - .25) / .55,0,1) * overflow)
+      }
+    }
+    lastTime = now
+  }
+  function openPanel(toc) {
+    if (panel.open) return
+    $('notes').hidden = toc
+    $('chapters').hidden = !toc
+    $('heading').textContent = toc ? 'Spis treści' : slides[index].getAttribute('aria-label')
+    if (!toc) $('notes').replaceChildren(slides[index].querySelector('template').content.cloneNode(true))
+    panel.showModal()
+    panel.scrollTop = 0
+    if (toc && index > 4) entries[index].scrollIntoView({block:'center'})
+    state()
+  }
+  $('play').onclick = play
+  $('prev').onclick = () => jump(index - 1)
+  $('next').onclick = () => jump(index + 1)
+  $('more').onclick = () => openPanel(false)
+  $('toc').onclick = () => openPanel(true)
+  $('close').onclick = () => panel.close()
+  panel.onclose = state
+  panel.onclick = e => {
+    const r = panel.getBoundingClientRect()
+    if (e.target === panel && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) panel.close()
+  }
+  progress.max = total
+  progress.oninput = () => {
+    elapsed = Number(progress.value)
+    display()
+    state()
+  }
+  progress.onpointerdown = e => {
+    dragging = true
+    progress.setPointerCapture(e.pointerId)
+    state()
+  }
+  progress.onlostpointercapture = () => { dragging = false; state() }
+  if (!document.fullscreenEnabled) $('full').hidden = true
+  $('full').onclick = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen()
+      else await document.documentElement.requestFullscreen()
+    } catch { $('full').hidden = true }
+  }
+  document.onfullscreenchange = () => {
+    const label = document.fullscreenElement ? 'Wyjdź z pełnego ekranu' : 'Pełny ekran'
+    $('full').querySelector('span').textContent = label
+    $('full').setAttribute('aria-label',label)
+  }
+  document.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || panel.open) return
+    const key = e.key.toLowerCase()
+    if (e.target === progress && ['arrowup','arrowdown'].includes(key)) return
+    const actions = {
+      ' ':play, p:play, f:() => $('full').click(), t:() => openPanel(true),
+      n:() => openPanel(false), k:() => openPanel(false),
+      home:() => jump(0), end:() => jump(slides.length - 1),
+      arrowright:() => jump(index + 1), pagedown:() => jump(index + 1),
+      arrowleft:() => jump(index - 1), pageup:() => jump(index - 1)
+    }
+    if (Object.hasOwn(actions,key)) { e.preventDefault(); actions[key]() }
+  })
+  let touch
+  const body = $('slides')
+  body.addEventListener('touchstart', e => { touch = e.touches[0] },{passive:true})
+  body.addEventListener('touchend', e => {
+    if (!touch) return
+    const x = e.changedTouches[0].clientX - touch.clientX
+    const y = e.changedTouches[0].clientY - touch.clientY
+    if (Math.abs(x) > 65 && Math.abs(x) > Math.abs(y) * 1.6) jump(index + Math.sign(-x))
+    else if (Math.abs(y) > 35 && compact.matches && playing) play()
+    touch = null
+  },{passive:true})
+  document.onvisibilitychange = state
+  window.onhashchange = () => { if (panel.open) panel.close(); jump(hashIndex()) }
+  display()
+  state()
+  setInterval(tick, 50)
+})();
+</script>
+</body>
+</html>
