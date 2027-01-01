@@ -303,9 +303,39 @@ Przygotuj JDK 21, Maven, Docker oraz `fmz-parent:2.0.4`. Po zainstalowaniu bież
 Jeżeli budujesz biblioteki od początku z sąsiednich katalogów, w PowerShellu użyj poniższych poleceń.
 
 ```powershell
-foreach ($project in 'fmz-values','fmz-cqrs-core','fmz-cqrs-persistence','fmz-cqrs-spring','fmz-assemblers') {
+foreach ($project in 'fmz-values','fmz-cqrs-core','fmz-cqrs-persistence','fmz-assemblers','fmz-security','fmz-security-vault','fmz-cqrs-spring') {
     mvn -f "../$project/pom.xml" clean install
     if ($LASTEXITCODE -ne 0) { throw "Nie udało się zbudować $project" }
 }
 mvn clean test
 ```
+
+## Dostęp partnerów przez REST i gRPC
+
+Pobierz [prezentację HTML po polsku](docs/fmz-cqrs.html) i otwórz plik lokalnie. Profil Spring `client-api` włącza `ExampleClientConfiguration` i `ExampleEntityApi`. Przykład pokazuje synchroniczne metody adaptera po dopasowaniu trasy przez serwer. Nie uruchamia serwera HTTP ani gRPC.
+
+```properties
+spring.profiles.active=client-api
+fmz.security.clients=clients.yml
+fmz.security.vault-proxy=https://vault-proxy.internal:8100
+```
+
+Skonfiguruj sekrety zgodnie z [FMZ Security Vault](https://github.com/filipmikolajzeglen/fmz-security-vault) i [clients.yml](clients.yml). Ścieżkę do pliku można podać jako bezwzględną.
+
+| Klient | REST | gRPC | Reguła |
+|---|---|---|---|
+| `partner-a` | `POST /entities` | — | `operations` + `rest` |
+| `partner-b` | — | `Find`, `Update` | `groups` + `grpc` |
+| `editor` | `GET /entities`, `PATCH /entities/{id}` | `Find`, `Update` | `commands`, `queries` |
+| `reader` | `GET /entities` | — | `rest` |
+
+```java
+var dto = ExampleEntityQueryDTO.builder()
+      .withColumns(Input.of(List.of(ExampleEntityColumn.LABEL, ExampleEntityColumn.MINUTES)))
+      .build();
+var result = api.findGrpc("partner-b", authorization, dto);
+```
+
+`authorization` zawiera pełny nagłówek Bearer. Adapter używa stałej `/example.v1.Entities/Find`. Zmiana na `findRest` dla tego samego klienta spowoduje odmowę. Samo prawo do wyszukiwania nie ogranicza własności rekordów. Zastosuj odpowiednie warunki domenowe przed stronicowaniem.
+
+`ExampleClientSpec` uruchamia PostgreSQL, wczytuje ten sam YAML z testowym źródłem sekretów i sprawdza skutki w bazie oraz w Outboxie. `PublicApiSpec` kompiluje publiczne DTO bez klas implementacji. `mvn test` w tym projekcie nie wymaga działającego Vaulta.

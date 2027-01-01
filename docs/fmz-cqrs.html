@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="pl"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FMZ CQRS — od żądania do zdarzenia</title>
+<style>
+*{box-sizing:border-box} :root{font-family:Arial,Helvetica,sans-serif;background:#101926;color:#112039;--ink:#112039;--dark:#102341;--a:#1254da;--warm:#faf8f1;--lime:#cafb72}
+body{margin:0;height:100dvh;display:grid;place-items:center;overflow:hidden}
+main{width:min(100vw,177.7777778dvh);aspect-ratio:16/9;position:relative;container-type:inline-size}
+.slide{display:none;position:absolute;inset:0;padding:4.6cqw 6cqw 6cqw;background:var(--warm);color:var(--ink);--accent:var(--a);--line:#c6cfd4;--muted:#41546a;--active:#dce7ff}
+.slide.active{display:flex;flex-direction:column;animation:open .24s ease-out}
+@keyframes open{from{opacity:.6;transform:translateY(.35cqw)}to{opacity:1;transform:none}}
+.dark,.blue{background:var(--dark);color:white;--accent:var(--lime);--line:#42536b;--muted:#c0cfe5;--active:#344c61}
+.blue{background:#123bbc;--line:#6382dc;--muted:#d0dffe;--active:#254fc7}
+h1,h2,h3,p,pre,dl,dd,ol,ul{margin:0}h1,h2,h3{letter-spacing:-.055em;line-height:1.04}
+h1{font-size:13.6cqw;letter-spacing:-.08em}h2{font-size:4.26cqw}h3{font-size:2.55cqw;letter-spacing:-.04em}
+p,li,td,th,dd,dt{font-size:1.9cqw;line-height:1.36}p,dd{color:var(--muted)}
+strong,b{color:var(--accent)}.kicker{font-size:1.12cqw;letter-spacing:.13em;text-transform:uppercase;font-weight:bold;margin-bottom:1.9cqw;color:var(--muted)}
+.content{flex:1;display:grid;align-content:center;gap:2.3cqw;min-height:0;padding-top:1.6cqw}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:5.1cqw;align-items:start}
+.wide{grid-template-columns:1.4fr 1fr}.side{display:grid;gap:1.25cqw}
+big{font-size:5.75cqw;line-height:1;letter-spacing:-.06em;font-weight:700;color:var(--accent)}
+.lead{font-size:2.6cqw;letter-spacing:-.035em;line-height:1.23}
+code,pre{font-family:Consolas,'Courier New',monospace}
+pre{font-size:1.7cqw;line-height:1.5;letter-spacing:-.025em;white-space:pre-wrap;tab-size:3}pre em{color:var(--accent);font-style:normal;font-weight:700}
+pre i{color:var(--muted);font-style:normal}
+.line{border-top:1px solid var(--line);padding-top:1.3cqw}
+.letters{display:grid;grid-template-columns:repeat(4,1fr);margin:2cqw 0 4cqw}
+.letters div{font-size:1.8cqw;letter-spacing:-.025em;color:#dbe7ff}
+.letters strong{display:block;font-size:16cqw;color:white;line-height:1.05;letter-spacing:-.07em}
+.letters div:nth-child(2) strong,.letters div:nth-child(4) strong{color:var(--lime)}
+.cover .kicker{color:white;font-size:1.45cqw;letter-spacing:.12em;text-transform:none}
+.cover .content{padding:0}.cover h1{font-size:4.7cqw;letter-spacing:-.06em}
+button,select,a{font:inherit;color:inherit}button{background:none;border:none;cursor:pointer;padding:0;text-align:left}button:hover,a:hover{color:var(--accent)}:focus-visible{outline:.2cqw solid currentColor;outline-offset:.25cqw}
+.row{display:grid;grid-template-columns:6cqw 29cqw 1fr;gap:1.7cqw;align-items:baseline;border-top:1px solid var(--line);padding:1.32cqw 0;font-size:1.8cqw;line-height:1.24}
+.row span:last-child{color:var(--muted);font-size:1.65cqw}.row strong{font-weight:600}.rows{display:grid}
+.rows .row:last-child{border-bottom:1px solid var(--line)}.rows button:hover{background:var(--active)}
+table{border-collapse:collapse;width:100%;text-align:left}th,td{font-size:1.73cqw;padding:1.28cqw .6cqw;border-bottom:1px solid var(--line)}th{font-size:1.48cqw;color:var(--muted)}
+th:first-child,td:first-child{padding-left:0}td:first-child{font-weight:600}
+nav{position:absolute;z-index:5;left:6cqw;right:6cqw;bottom:2.2cqw;display:flex;align-items:center;gap:1.6cqw;font-size:1.16cqw;color:var(--muted);--accent:var(--a)}
+main:has(.active:is(.dark,.blue)) nav{color:#d7e4ff;--accent:var(--lime)}
+nav label{margin-right:auto;letter-spacing:.05em;font-weight:bold}
+nav button{padding:.35cqw 0}nav button:disabled{opacity:.35}#count{min-width:5.1cqw;text-align:center;font-variant-numeric:tabular-nums}
+#progress{height:.26cqw;background:#3c78ff;position:absolute;bottom:0;left:0;transition:width .2s}
+main:has(.active:is(.dark,.blue)) #progress{background:var(--lime)}
+fieldset{padding:0;border:0;margin:0;display:flex;gap:1.7cqw;align-items:baseline}
+legend{font-size:1.2cqw;letter-spacing:.04em;margin-bottom:.6cqw;color:var(--muted)}
+fieldset button{font-size:1.75cqw;line-height:1.6;border-bottom:.22cqw solid transparent}
+fieldset [aria-pressed=true]{color:var(--accent);border-color:currentColor;font-weight:bold}
+.choices{display:grid;gap:1.3cqw}.decision{font-size:4.05cqw;font-weight:bold;letter-spacing:-.05em;line-height:1.1;color:var(--accent)}
+#accessText{min-height:7.6cqw}.small{font-size:1.48cqw;line-height:1.34}.compact pre{font-size:1.5cqw}
+dialog{background:var(--warm);color:var(--ink);width:min(680px,94vw);padding:32px;border:0;max-height:90vh}
+dialog::backdrop{background:#0d1728b8}dialog h3{font-size:28px;margin-bottom:22px}
+dialog p,dialog li{font-size:19px;line-height:1.5}dialog ul{padding-left:1.5em;margin:10px 0 22px}dialog a{color:var(--a)}dialog button{margin-top:20px;font-weight:bold}aside{display:none}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media print{@page{size:13.33333in 7.5in;margin:0}html,body{height:auto;overflow:visible;margin:0;display:block;background:white}
+main{width:100%;height:auto;aspect-ratio:auto}
+.slide,.slide.active{display:flex!important;position:relative;height:56.25cqw;flex-direction:column;break-after:page;print-color-adjust:exact;-webkit-print-color-adjust:exact;animation:none}nav,dialog,#progress{display:none!important}.slide:last-of-type{break-after:auto}}
+</style></head>
+<body><main aria-label="FMZ CQRS"><section class="slide blue cover" aria-label="FMZ CQRS"><div class="kicker">FMZ &nbsp; / &nbsp; Java 21</div><div class="content"><div class='letters'><div><strong>C</strong>Command</div><div><strong>Q</strong>Query</div><div><strong>R</strong>Responsibility</div><div><strong>S</strong>Segregation</div></div><h1>FMZ CQRS w praktyce</h1><p class='lead' style='color:white'>Od żądania klienta do zapisu i publikacji zdarzenia</p></div><aside><h3>FMZ CQRS</h3><b>Notatki dla prowadzącego</b><ul><li>Prześledzimy jedno żądanie utworzenia ExampleEntity i odczyt wybranych pól. Warto zapytać, co ma się stać, gdy baza zatwierdzi zapis, a odbiorca wiadomości będzie niedostępny.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example">fmz-cqrs-example</a></li></ul></aside></section>
+<section class="slide " aria-label="Droga jednego żądania"><div class="kicker">Plan spotkania</div><h2>Droga jednego żądania</h2><div class="content"><div class="rows"><button data-jump="3" class="row"><strong>03</strong><span>Komendy i zapytania</span><span>Kto zmienia stan, a kto może go odczytać?</span></button><button data-jump="5" class="row"><strong>05</strong><span>Model domenowy</span><span>Jak odróżnić pominięcie pola od jego wyczyszczenia?</span></button><button data-jump="7" class="row"><strong>07</strong><span>Odczyt danych</span><span>Które kolumny pobiera baza?</span></button><button data-jump="9" class="row"><strong>09</strong><span>Dostęp klienta</span><span>Czy partner może użyć tej samej metody przez gRPC?</span></button><button data-jump="12" class="row"><strong>12</strong><span>Transakcje i zdarzenia</span><span>Jak ponowić wysyłkę bez drugiego zapisu?</span></button></div></div><aside><h3>Droga jednego żądania</h3><b>Notatki dla prowadzącego</b><ul><li>Każdy wiersz prowadzi do odpowiedniej części. Na slajdach o odczycie i dostępie można zmieniać parametry demonstracji.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example">fmz-cqrs-example</a></li></ul></aside></section>
+<section class="slide dark" aria-label="Dispatcher rozdziela zapis i odczyt"><div class="kicker">Komendy i zapytania</div><h2>Dispatcher rozdziela zapis i odczyt</h2><div class="content"><div class="split"><div class="side"><big>execute</big><h3>Komenda zmienia stan</h3><pre>dispatcher.execute(command);</pre><p>Executor wykonuje operację. Komenda może zwrócić wynik, np. DTO z nadanym identyfikatorem.</p></div><div class="side"><big>perform</big><h3>Zapytanie odczytuje dane</h3><pre>dispatcher.perform(query,
+   ResultStrategy.all());</pre><p>Performer pobiera dane. Strategia określa, czy wywołujący oczekuje listy, strony lub pojedynczego wyniku.</p></div></div><p class="line">W przykładzie obie ścieżki korzystają z tej samej bazy PostgreSQL.</p></div><aside><h3>Dispatcher rozdziela zapis i odczyt</h3><b>Notatki dla prowadzącego</b><ul><li>CQRS rozdziela odpowiedzialność w kodzie. W tym przykładzie nie musimy synchronizować dwóch baz.</li><li>Kiedy zapytanie próbuje uruchomić komendę przez dispatcher, FMZ przerywa wywołanie.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-core/blob/master/src/main/java/com/filipmikolajzeglen/cqrs/core/Dispatcher.java">cqrs/core/Dispatcher.java</a></li></ul></aside></section>
+<section class="slide " aria-label="Co dzieje się po wywołaniu API?"><div class="kicker">Komendy i zapytania</div><h2>Co dzieje się po wywołaniu API?</h2><div class="content"><div class="rows"><div class="row"><strong>01</strong><span>Żądanie</span><span>Partner przekazuje nazwę i czas trwania w publicznym DTO.</span></div><div class="row"><strong>02</strong><span>Kontrola dostępu</span><span>Serwis weryfikuje klienta i prawo do POST /entities.</span></div><div class="row"><strong>03</strong><span>Assembler wejściowy</span><span>Tworzy wewnętrzną komendę i obiekt wartości ExampleLabel.</span></div><div class="row"><strong>04</strong><span>Executor</span><span>Zapisuje encję i zleca publikację zdarzenia w tej samej transakcji.</span></div><div class="row"><strong>05</strong><span>Assembler wyniku</span><span>Zwraca ExampleEntityDTO z identyfikatorem encji.</span></div></div></div><aside><h3>Co dzieje się po wywołaniu API?</h3><b>Notatki dla prowadzącego</b><ul><li>Przyjrzyjmy się granicy publicznego API. Klient zna tylko typy danych potrzebne do wywołania.</li><li>Dispatcher sprawdza również reguły wewnętrzne, gdy assembler przekazuje właściwą komendę.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandAssembler.java">example/ExampleEntityCreateCommandAssembler.java</a></li></ul></aside></section>
+<section class="slide dark compact" aria-label="Gdzie sprawdzamy poprawność danych?"><div class="kicker">Model domenowy</div><h2>Gdzie sprawdzamy poprawność danych?</h2><div class="content"><div class="split wide"><pre><em>public record</em> ExampleMinutes(int value)
+{
+   public ExampleMinutes
+   {
+      if (value &lt;= 0)
+      {
+         <em>throw new</em> InvalidValueException(
+            "minutes.positive",
+            "Expected a positive number of minutes");
+      }
+   }
+}</pre><div class="side"><h3>Czas musi być dodatni</h3><p>Konstruktor obiektu wartości odrzuca zero i liczby ujemne.</p><h3>Zapis w jednej kolumnie</h3><p>Konwerter JPA zapisuje liczbę całkowitą. Ograniczenie w tabeli sprawdza ten sam warunek.</p></div></div></div><aside><h3>Gdzie sprawdzamy poprawność danych?</h3><b>Notatki dla prowadzącego</b><ul><li>Wartość jest poprawna już po skonstruowaniu. Ten warunek obowiązuje także podczas tworzenia encji poza warstwą HTTP.</li><li>Przykład używa też walidacji DTO przed mapowaniem oraz wersji encji do kontroli równoległych zmian.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleMinutes.java">example/ExampleMinutes.java</a></li></ul></aside></section>
+<section class="slide " aria-label="Brak pola i wartość null mają różne skutki"><div class="kicker">Model domenowy</div><h2>Brak pola i wartość null mają różne skutki</h2><div class="content"><table><thead><tr><th>Aktualizacja opisu</th><th>Wartość w Javie</th><th>Skutek</th></tr></thead><tbody><tr><td><code>{}</code></td><td>Input.omitted()</td><td>Opis pozostaje bez zmian.</td></tr><tr><td><code>{"description": "ABC"}</code></td><td>Input.of("ABC")</td><td>Opis przyjmuje wartość ABC.</td></tr><tr><td><code>{"description": null}</code></td><td>Input.of(null)</td><td>Encja traci opis.</td></tr></tbody></table><p class="lead">Przy tworzeniu obiektu <b>Choice.useDefault()</b> pozwala domenie ustalić wartość domyślną. Nowy obiekt jest domyślnie aktywny.</p></div><aside><h3>Brak pola i wartość null mają różne skutki</h3><b>Notatki dla prowadzącego</b><ul><li>To trzy różne intencje użytkownika. Samo Optional nie wystarcza do ich rozróżnienia w jednej wartości.</li><li>Wyczyszczenie pola jest możliwe tylko tam, gdzie zezwalają na to reguły domenowe.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityUpdateCommandDTO.java">example/ExampleEntityUpdateCommandDTO.java</a></li></ul></aside></section>
+<section class="slide dark compact" aria-label="Jak wybór pól zmienia zapytanie?"><div class="kicker">Odczyt danych</div><h2>Jak wybór pól zmienia zapytanie?</h2><div class="content"><div class="split wide"><pre>var query = ExampleEntityQueryDTO.builder()
+   .withActive(Input.of(true))
+<em id="cols">   .withColumns(Input.of(List.of(
+      LABEL, MINUTES)))</em>
+   .build();
+
+dispatcher.perform(query,
+   ResultStrategy.all());</pre><div class="side"><fieldset data-group="columns"><legend>Zakres odczytu</legend><button aria-pressed="true">Dwa pola</button><button aria-pressed="false">Cała encja</button></fieldset><div class="line"><pre id="sql"></pre></div><p class="small">Uproszczony SQL. Baza może użyć pola active w filtrze bez zwracania go w wyniku.</p></div></div><p class="line">Przykład bez profilu client-api. Po włączeniu ochrony DTO przekazujemy przez ClientApi.</p></div><aside><h3>Jak wybór pól zmienia zapytanie?</h3><b>Notatki dla prowadzącego</b><ul><li>Assembler przekłada nazwy pól na gettery. Zmień zakres odczytu. Wewnętrzny ExampleEntityQuery wywołuje optionally().columns(columns).</li><li>Przy wąskim wyborze Hibernate pobiera wybrane wartości, a FMZ tworzy częściowy obiekt poza kontekstem trwałości. Nie używamy go do aktualizacji.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityQuery.java">example/ExampleEntityQuery.java</a></li></ul></aside></section>
+<section class="slide " aria-label="Kursor pozwala wrócić do poprzedniej strony"><div class="kicker">Odczyt danych</div><h2>Kursor pozwala wrócić do poprzedniej strony</h2><div class="content"><div class="split wide"><div class="side"><pre>var strategy = ResultStrategy
+   .&lt;ExampleEntityDTO&gt;cursor(20);
+
+var page = dispatcher.perform(query,
+   strategy.orderedByDesc("minutes"));</pre><p>Wynik zawiera tokeny sąsiednich stron. Brak tokenu oznacza koniec listy w danym kierunku.</p></div><div class="side"><h3>Kolejna strona</h3><pre><em>page.getNextCursor()</em></pre><h3>Powrót</h3><pre><em>page.getPreviousCursor()</em></pre><p>Przekaż token do <code>cursor(20, token)</code> i zachowaj te same filtry oraz sortowanie.</p></div></div><p class="line">Przy równym czasie trwania identyfikator rozstrzyga kolejność rekordów.</p></div><aside><h3>Kursor pozwala wrócić do poprzedniej strony</h3><b>Notatki dla prowadzącego</b><ul><li>Pokazany kod dotyczy dispatchera bez profilu client-api. Przy paginacji kursorowej baza może potrzebować także technicznych kolumn sortowania. Assembler nadal kontroluje publiczny kształt odpowiedzi.</li><li>Warto rozróżnić przechodzenie po kluczach od niezmiennej migawki całego zbioru.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example">fmz-cqrs-example</a></li></ul></aside></section>
+<section class="slide dark" aria-label="Assembler opisuje publiczną metodę"><div class="kicker">Dostęp klienta</div><h2>Assembler opisuje publiczną metodę</h2><div class="content"><div class="split wide"><pre><em>@ApiOperation</em>(
+   value = "example-entity.create",
+   groups = "example-entity.manage",
+   target = ExampleEntityCreateCommand.class,
+   rest = "POST /entities",
+   grpc = "/example.v1.Entities/Create"
+)</pre><div class="side"><h3>Kontrakt pozostaje niezależny</h3><p>Adnotacja należy do klasy assemblera w serwisie. DTO kompiluje się bez implementacji komendy i bibliotek bezpieczeństwa.</p></div></div><p class="lead line">Dwa wejścia wywołujące tę samą komendę mogą mieć różne identyfikatory i osobne uprawnienia.</p></div><aside><h3>Assembler opisuje publiczną metodę</h3><b>Notatki dla prowadzącego</b><ul><li>Pokaż, że nazwa klasy wewnętrznej występuje wyłącznie w backendzie. Gdy kilka wejść używa tego samego target, nadanie prawa przez nazwę tego target jest niejednoznaczne i konfiguracja nie przejdzie walidacji.</li><li>Kod bez adnotacji można skonfigurować przez ApiCatalog.Builder.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandAssembler.java">example/ExampleEntityCreateCommandAssembler.java</a></li></ul></aside></section>
+<section class="slide " aria-label="Jakie żądania przejdą kontrolę?"><div class="kicker">Dostęp klienta</div><h2>Jakie żądania przejdą kontrolę?</h2><div class="content"><div class="split wide"><div class="choices"><fieldset data-group="client"><legend>Klient</legend><button aria-pressed="true">partner-a</button><button aria-pressed="false">partner-b</button><button aria-pressed="false">editor</button><button aria-pressed="false">reader</button></fieldset><fieldset data-group="verb"><legend>Operacja</legend><button aria-pressed="true">Create</button><button aria-pressed="false">Find</button><button aria-pressed="false">Update</button></fieldset><fieldset data-group="channel"><legend>Transport</legend><button aria-pressed="true">REST</button><button aria-pressed="false">gRPC</button></fieldset></div><div class="side" aria-live="polite"><div id="decision" class="decision"></div><pre id="route"></pre><p id="accessText"></p></div></div><p class="line small">Symulacja na podstawie clients.yml przy poprawnym tokenie. Reguła dotyczy wejścia do API. Serwis sprawdza jeszcze prawa wewnętrzne i dane żądania.</p></div><aside><h3>Jakie żądania przejdą kontrolę?</h3><b>Notatki dla prowadzącego</b><ul><li>Zacznij od partner-a i Create. Zmień tylko transport na gRPC, a następnie przejdź do partner-b i Find.</li><li>Pole rest lub grpc zawęża grupę do wyliczonych tras. Reader korzysta z jednej trasy bez grupy. Editor otrzymuje prawa przez nazwy komendy i zapytania.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/clients.yml">clients.yml</a></li></ul></aside></section>
+<section class="slide blue compact" aria-label="Co się zmienia po wymianie tokenu?"><div class="kicker">Dostęp klienta</div><h2>Co się zmienia po wymianie tokenu?</h2><div class="content"><div class="split wide"><pre>clients:
+  <em>partner-a:</em>
+    token-ref: "vault:kv/data/fmz/clients/partner-a#token"
+    operations: [example-entity.create]
+    rest: ["POST /entities"]</pre><div class="side"><h3>Vault KV v2</h3><p>Serwis pobiera token i datę ważności przez własny Vault Proxy. W aktywnym zestawie przechowuje skrót tokenu.</p></div></div><p class="lead line">Każda instancja odrzuca stary token po odświeżeniu. Administrator może wymusić odczyt przez <b>ClientSecurity.refresh()</b>.</p></div><aside><h3>Co się zmienia po wymianie tokenu?</h3><b>Notatki dla prowadzącego</b><ul><li>Zadanie odświeża konfigurację 30 sekund po zakończeniu poprzedniego odczytu. Zestaw traci ważność po 60 sekundach od rozpoczęcia pobierania sekretów.</li><li>Brak jednego sekretu blokuje jego właściciela. Niepoprawny plik uprawnień blokuje wszystkich. Token nie trafia do metadanych operacji.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-security">fmz-security</a></li></ul></aside></section>
+<section class="slide dark" aria-label="Kiedy można powiadomić odbiorcę?"><div class="kicker">Transakcje i zdarzenia</div><h2>Kiedy można powiadomić odbiorcę?</h2><div class="content"><div class="split"><div class="side"><h3>Po zatwierdzeniu</h3><pre><em>context.afterCommit</em>(action);</pre><p>Serwis uruchamia lokalną akcję po zatwierdzeniu transakcji. Wycofanie zapisu anuluje akcję.</p><p>Awaria procesu może przerwać wykonanie.</p></div><div class="side"><h3>Z trwałym zapisem</h3><pre>context.execute(
+   <em>EventPublishCommand.of</em>(event));</pre><p>Executor zapisuje zdarzenie w Outboxie razem z encją. Po zatwierdzeniu worker może ponowić wysyłkę.</p></div></div><p class="line">Wspólna transakcja obejmuje zapis encji oraz wiadomości w bazie.</p></div><aside><h3>Kiedy można powiadomić odbiorcę?</h3><b>Notatki dla prowadzącego</b><ul><li>W przykładzie potwierdzenie lokalne wykorzystuje afterCommit. Dane, które mają przetrwać restart, przechodzą przez Outbox.</li><li>Sprawdź scenariusz, w którym komenda wewnętrzna kończy się błędem. Samo przechwycenie wyjątku przez zewnętrzną komendę nie przywraca możliwości zatwierdzenia wspólnej transakcji.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java">example/ExampleEntityCreateCommandExecutor.java</a></li></ul></aside></section>
+<section class="slide " aria-label="Co jeśli zginie potwierdzenie wysyłki?"><div class="kicker">Transakcje i zdarzenia</div><h2>Co jeśli zginie potwierdzenie wysyłki?</h2><div class="content"><div class="rows"><div class="row"><strong>01</strong><span>Zapis zlecenia</span><span>Baza zatwierdza encję oraz wiadomość example-entity.created.v1.</span></div><div class="row"><strong>02</strong><span>Pierwsza dostawa</span><span>Odbiorca zapisuje identyfikator wiadomości i efekt biznesowy we wspólnej transakcji.</span></div><div class="row"><strong>03</strong><span>Brak potwierdzenia</span><span>Nadawca ponawia wysyłkę z tym samym identyfikatorem.</span></div><div class="row"><strong>04</strong><span>Ponowna dostawa</span><span>Inbox rozpoznaje parę odbiorcy i wiadomości. Pomija drugi zapis.</span></div></div><p><b>Granica gwarancji</b> obejmuje efekt zapisany w tej samej transakcji co wpis Inboxa.</p></div><aside><h3>Co jeśli zginie potwierdzenie wysyłki?</h3><b>Notatki dla prowadzącego</b><ul><li>Transport może dostarczyć wiadomość ponownie. Nie obiecujemy jednokrotnego wykonania zewnętrznego wywołania HTTP.</li><li>Przykład używa transportu lokalnego do demonstracji Outboxa. Adapter KafkaInbox potrafi odtworzyć polecenie z rekordu konsumenta.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleEntityLogCreationCommandExecutor.java">example/ExampleEntityLogCreationCommandExecutor.java</a></li></ul></aside></section>
+<section class="slide dark" aria-label="Jak prześledzić jedno żądanie w logach?"><div class="kicker">Transakcje i zdarzenia</div><h2>Jak prześledzić jedno żądanie w logach?</h2><div class="content"><pre>var execution = ExecutionContext.empty()
+      .with(ExampleEntityContext.CORRELATION_ID, requestId);
+
+dispatcher.<em>withContext(execution)</em>.execute(command);</pre><div class="split line"><div class="side"><h3>W serwisie</h3><p>Wywołania zagnieżdżone widzą identyfikator korelacji. MDC udostępnia wybrane pola logerowi na czas wywołania.</p></div><div class="side"><h3>U odbiorcy</h3><p>Outbox zachowuje dozwolone metadane. Adapter Kafki przekazuje je w nagłówkach, a Inbox odtwarza kontekst.</p></div></div></div><aside><h3>Jak prześledzić jedno żądanie w logach?</h3><b>Notatki dla prowadzącego</b><ul><li>Identyfikator korelacji łączy wpisy logów. Nie stanowi dowodu tożsamości.</li><li>Odbiorca sprawdza własne uprawnienia. Do wiadomości ani MDC nie przekazujemy nagłówka Authorization.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example/blob/master/src/main/java/com/filipmikolajzeglen/example/ExampleConfiguration.java">example/ExampleConfiguration.java</a></li></ul></aside></section>
+<section class="slide " aria-label="Od którego modułu zacząć?"><div class="kicker">Praca z kodem</div><h2>Od którego modułu zacząć?</h2><div class="content"><div class="rows"><div class="row"><strong>01</strong><span>fmz-cqrs-example</span><span>Prześledź ExampleEntityCreateCommandDTO i odczyt dwóch pól.</span></div><div class="row"><strong>02</strong><span>fmz-cqrs-core</span><span>Sprawdź zakres wywołań i kolejność polityk dispatchera.</span></div><div class="row"><strong>03</strong><span>fmz-values i fmz-assemblers</span><span>Zobacz, jak DTO wyraża zamiar zmiany i jak wraca wynik.</span></div><div class="row"><strong>04</strong><span>fmz-security i Vault</span><span>Zmień dozwoloną trasę klienta w clients.yml.</span></div><div class="row"><strong>05</strong><span>fmz-cqrs-persistence</span><span>Sprawdź projekcje oraz ponowienie dostawy przez Outbox.</span></div></div><p class="small">Adaptery Spring i Micronaut rejestrują dispatcher oraz integrację transakcyjną.</p></div><aside><h3>Od którego modułu zacząć?</h3><b>Notatki dla prowadzącego</b><ul><li>W repozytorium przykładu otwórz ExampleClientSpec i PublicApiSpec. Warto przejrzeć także testy nieudanych aktualizacji oraz zduplikowanych komunikatów.</li><li>Link do kodu znajduje się pod notatkami każdego slajdu.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example">fmz-cqrs-example</a></li></ul></aside></section>
+<section class="slide blue" aria-label="Jak sprawdzić nową metodę API?"><div class="kicker">Praca z kodem</div><h2>Jak sprawdzić nową metodę API?</h2><div class="content"><div class="split"><div class="side"><big>01</big><h3>Sprawdź odmowę</h3><p>Powtórz poprawne żądanie przez niedozwolony kanał. Sprawdź, czy baza i Outbox pozostały bez zmian.</p></div><div class="side"><big>02</big><h3>Sprawdź powtórzenie</h3><p>Po udanym zapisie dostarcz tę samą wiadomość dwa razy. Upewnij się, że odbiorca zapisał efekt tylko raz.</p></div></div><p class="lead line"><a href="https://github.com/filipmikolajzeglen/fmz-cqrs-example" target="_blank" rel="noopener">github.com/filipmikolajzeglen/fmz-cqrs-example</a></p></div><aside><h3>Jak sprawdzić nową metodę API?</h3><b>Notatki dla prowadzącego</b><ul><li>Na zakończenie pokaż te dwa scenariusze w testach. Pierwszy chroni granicę wejściową, drugi granicę między usługami.</li><li>Możesz wrócić do symulacji uprawnień i poprosić słuchaczy o wskazanie bezpiecznej konfiguracji dla nowego partnera.</li></ul><b>Źródło</b><ul><li><a target="_blank" rel="noopener" href="https://github.com/filipmikolajzeglen/fmz-cqrs-example">fmz-cqrs-example</a></li></ul></aside></section><nav aria-label="Nawigacja"><label>FMZ CQRS</label>
+<button data-jump="2" title="Spis treści (T)">Spis treści</button>
+<button id="note" title="Notatki i źródła (N)">Notatki</button>
+<button id="full" title="Pełny ekran (F)">Pełny ekran</button>
+<button id="prev" aria-label="Poprzedni slajd">←</button><span aria-live="polite" id="count"></span>
+<button id="next" aria-label="Następny slajd">→</button></nav>
+<div id="progress"></div></main>
+<dialog id="notes"><div></div><p>Skróty klawiaturowe</p><p style="font-size:15px">Strzałki zmieniają slajd. T otwiera spis treści, N notatki, F pełny ekran. Ctrl+P drukuje wszystkie slajdy.</p><button id="close">Zamknij</button></dialog>
+<script>
+const $=q=>document.querySelector(q),slides=Array.from(document.querySelectorAll('.slide')),notes=$('#notes')
+let index=-1
+function show(n){
+ index=Math.min(slides.length-1,Math.max(0,n||0))
+ slides.forEach((s,i)=>s.classList.toggle('active',i===index))
+ $('#prev').disabled=index===0;$('#next').disabled=index===slides.length-1
+ $('#progress').style.width=((index+1)*100/slides.length)+'%'
+ $('#count').textContent=(index+1)+' / '+slides.length
+ if(location.hash!=='#'+(index+1))history.replaceState(null,'','#'+(index+1))
+ notes.querySelector('div').innerHTML=slides[index].querySelector('aside').innerHTML
+}
+function toggle(){notes.open?notes.close():notes.showModal()}
+$('#prev').onclick=()=>show(index-1);$('#next').onclick=()=>show(index+1)
+$('#note').onclick=$('#close').onclick=toggle
+$('#full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
+document.onfullscreenchange=()=>$('#full').textContent=document.fullscreenElement?'Okno':'Pełny ekran'
+document.querySelectorAll('[data-jump]').forEach(x=>x.onclick=()=>show(Number(x.dataset.jump)-1))
+addEventListener('keydown',e=>{
+ if(e.ctrlKey||e.altKey||e.metaKey)return
+ let key=e.key.toLowerCase()
+ if(key==='n'){toggle();return}
+ if(notes.open)return
+ if(key==='f')$('#full').click()
+ if(key==='t')show(1)
+ if(key==='home')show(0)
+ if(key==='end')show(slides.length-1)
+ if(key==='arrowright'||key==='pagedown'||(key===' '&&e.target.tagName!=='BUTTON')){e.preventDefault();show(index+1)}
+ if(key==='arrowleft'||key==='pageup'){e.preventDefault();show(index-1)}
+})
+addEventListener('hashchange',()=>show(Number(location.hash.slice(1))-1))
+let start=0
+addEventListener('touchstart',e=>start=e.touches[0].clientX,{passive:true})
+addEventListener('touchend',e=>{let dx=e.changedTouches[0].clientX-start;if(!notes.open&&Math.abs(dx)>65)show(index+(dx<0?1:-1))},{passive:true})
+const choice={columns:0,client:0,verb:0,channel:0}
+function render(){
+ $('#cols').style.display=choice.columns?'none':'inline'
+ $('#sql').textContent='SELECT '+(choice.columns?'*':'label, minutes')+'\nFROM example_entity\nWHERE active = true\nORDER BY label ASC'
+ const {client,verb,channel}=choice
+ const allowed=[[[0],[]],[[],[1,2]],[[1,2],[1,2]],[[1],[]]][client][channel].includes(verb)
+ $('#decision').textContent=allowed?'Dostęp':'Odmowa'
+ $('#decision').style.color=allowed?'#096846':'#a73124'
+ $('#route').textContent=channel?'/example.v1.Entities/'+['Create','Find','Update'][verb]:['POST /entities','GET /entities','PATCH /entities/{id}'][verb]
+ $('#accessText').textContent=['Partner A może tworzyć obiekty wyłącznie przez REST.','Partner B ma dwie trasy gRPC w grupie zarządzania. Może wyszukiwać i aktualizować.','Editor ma prawa do zapytania i komendy aktualizacji w obu kanałach.','Reader ma tylko jedną trasę odczytu przez REST.'][client]
+}
+document.querySelectorAll('fieldset').forEach(group=>{
+ const buttons=group.querySelectorAll('button')
+ buttons.forEach((button,i)=>button.onclick=()=>{
+  buttons.forEach(b=>b.setAttribute('aria-pressed',String(b===button)))
+  choice[group.dataset.group]=i;render()
+ })
+})
+render();show(Number(location.hash.slice(1))-1)
+</script></body></html>

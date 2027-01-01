@@ -1,5 +1,6 @@
 package com.filipmikolajzeglen.example;
 
+import com.filipmikolajzeglen.cqrs.core.Access;
 import com.filipmikolajzeglen.cqrs.core.Command;
 import com.filipmikolajzeglen.values.Choice;
 import jakarta.validation.constraints.NotNull;
@@ -7,6 +8,7 @@ import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 
 @RequiredArgsConstructor
+@Access
 final class ExampleEntityCreateCommand extends Command<ExampleEntity>
 {
    @NonNull

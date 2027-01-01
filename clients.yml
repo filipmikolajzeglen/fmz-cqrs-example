@@ -1,0 +1,16 @@
+clients:
+  partner-a:
+    token-ref: "vault:kv/data/fmz/clients/partner-a#token"
+    operations: [example-entity.create]
+    rest: ["POST /entities"]
+  partner-b:
+    token-ref: "vault:kv/data/fmz/clients/partner-b#token"
+    groups: [example-entity.manage]
+    grpc: ["/example.v1.Entities/Find", "/example.v1.Entities/Update"]
+  editor:
+    token-ref: "vault:kv/data/fmz/clients/editor#token"
+    commands: [ExampleEntityUpdateCommand]
+    queries: [ExampleEntityQuery]
+  reader:
+    token-ref: "vault:kv/data/fmz/clients/reader#token"
+    rest: ["GET /entities"]

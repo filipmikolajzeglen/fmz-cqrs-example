@@ -1,5 +1,6 @@
 package com.filipmikolajzeglen.example;
 
+import com.filipmikolajzeglen.cqrs.core.Access;
 import java.util.Collection;
 import java.util.List;
 
@@ -15,6 +16,7 @@ import lombok.Builder;
 import lombok.NonNull;
 
 @Builder(setterPrefix = "with")
+@Access
 public final class ExampleEntityQuery extends AutonomousQuery<ExampleEntity>
 {
    @NonNull

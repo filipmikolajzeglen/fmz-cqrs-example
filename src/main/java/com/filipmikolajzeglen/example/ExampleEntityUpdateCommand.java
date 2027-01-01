@@ -1,5 +1,6 @@
 package com.filipmikolajzeglen.example;
 
+import com.filipmikolajzeglen.cqrs.core.Access;
 import com.filipmikolajzeglen.cqrs.core.AutonomousCommand;
 import com.filipmikolajzeglen.cqrs.core.AutonomousCommandContext;
 import com.filipmikolajzeglen.cqrs.core.ResultStrategy;
@@ -9,6 +10,7 @@ import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 
 @RequiredArgsConstructor
+@Access
 final class ExampleEntityUpdateCommand extends AutonomousCommand<ExampleEntity>
 {
    @NonNull

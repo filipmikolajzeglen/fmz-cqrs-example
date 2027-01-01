@@ -293,9 +293,39 @@ dispatcher.execute(EventReceiveCommand.of(SUBSCRIBER, message));
 Prepare Java 21, Maven, Docker and `fmz-parent:2.0.4`. With the FMZ dependencies installed, run `mvn clean test`. Testcontainers starts PostgreSQL 16. To build the dependencies from sibling directories in PowerShell, run the following from this repository.
 
 ```powershell
-foreach ($project in 'fmz-values','fmz-cqrs-core','fmz-cqrs-persistence','fmz-cqrs-spring','fmz-assemblers') {
+foreach ($project in 'fmz-values','fmz-cqrs-core','fmz-cqrs-persistence','fmz-assemblers','fmz-security','fmz-security-vault','fmz-cqrs-spring') {
     mvn -f "../$project/pom.xml" clean install
     if ($LASTEXITCODE -ne 0) { throw "Could not build $project" }
 }
 mvn clean test
 ```
+
+## Partner permissions over REST and gRPC
+
+Download the [Polish HTML presentation](docs/fmz-cqrs.html) and open it locally. Spring profile `client-api` enables `ExampleClientConfiguration` and `ExampleEntityApi`. This example provides synchronous adapter methods after the server matches a route. It does not start HTTP or gRPC servers.
+
+```properties
+spring.profiles.active=client-api
+fmz.security.clients=clients.yml
+fmz.security.vault-proxy=https://vault-proxy.internal:8100
+```
+
+Provision secrets using [FMZ Security Vault](https://github.com/filipmikolajzeglen/fmz-security-vault) and [clients.yml](clients.yml). The configuration accepts an absolute file path.
+
+| Client | REST | gRPC | Rule |
+|---|---|---|---|
+| `partner-a` | `POST /entities` | — | `operations` + `rest` |
+| `partner-b` | — | `Find`, `Update` | `groups` + `grpc` |
+| `editor` | `GET /entities`, `PATCH /entities/{id}` | `Find`, `Update` | `commands`, `queries` |
+| `reader` | `GET /entities` | — | `rest` |
+
+```java
+var dto = ExampleEntityQueryDTO.builder()
+      .withColumns(Input.of(List.of(ExampleEntityColumn.LABEL, ExampleEntityColumn.MINUTES)))
+      .build();
+var result = api.findGrpc("partner-b", authorization, dto);
+```
+
+`authorization` contains the complete Bearer header. The adapter uses the fixed path `/example.v1.Entities/Find`. Switching to `findRest` with the same client is denied. A search grant does not establish record ownership. Apply the appropriate domain filters before pagination.
+
+`ExampleClientSpec` starts PostgreSQL, reads this YAML with a test secret source and checks database and outbox effects. `PublicApiSpec` compiles the public DTOs without implementation classes. Running `mvn test` here does not require a live Vault.
