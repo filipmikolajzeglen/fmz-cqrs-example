@@ -1,0 +1,60 @@
+syntax = "proto3";
+
+package video.v1;
+
+option java_package = "com.filipmikolajzeglen.example.grpc";
+option java_multiple_files = true;
+option java_outer_classname = "VideosProtocol";
+
+import "google/protobuf/empty.proto";
+
+service Videos {
+  rpc Create(CreateRequest) returns (VideoMessage);
+  rpc Find(FindRequest) returns (FindResponse);
+  rpc Update(UpdateRequest) returns (VideoMessage);
+}
+
+message CreateRequest {
+  string title = 1;
+  int32 duration = 2;  // Positive whole minutes.
+  optional bool active = 3;
+}
+
+message FindRequest {
+  optional int64 id = 1;
+  optional bool active = 2;
+  optional int32 duration = 3;  // Positive whole minutes.
+  repeated Column columns = 4;
+}
+
+enum Column {
+  COLUMN_UNSPECIFIED = 0;
+  ID = 1;
+  TITLE = 2;
+  DURATION = 3;
+  ACTIVE = 4;
+  DESCRIPTION = 5;
+}
+
+message UpdateRequest {
+  int64 id = 1;
+  optional string title = 2;
+  optional int32 duration = 3;  // Positive whole minutes.
+  optional bool active = 4;
+  oneof description_change {
+    string description = 5;
+    google.protobuf.Empty clear_description = 6;
+  }
+}
+
+message VideoMessage {
+  optional int64 id = 1;
+  optional string title = 2;
+  optional int32 duration = 3;  // Positive whole minutes.
+  optional bool active = 4;
+  optional string description = 5;
+}
+
+message FindResponse {
+  repeated VideoMessage videos = 1;
+}

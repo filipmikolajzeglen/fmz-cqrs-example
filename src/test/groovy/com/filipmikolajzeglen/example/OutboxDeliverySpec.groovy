@@ -39,7 +39,7 @@ class OutboxDeliverySpec extends Specification {
             if (events.size() <= 2) throw new IllegalStateException('acknowledgement lost')
          }
       } as ApplicationListener)
-      app.register(ExampleConfiguration)
+      app.register(VideoConfiguration)
       app.refresh()
       assert app.getBean(OutboxWorker)
    }
@@ -55,12 +55,12 @@ class OutboxDeliverySpec extends Specification {
       def db = new JdbcTemplate(new DriverManagerDataSource(postgres.jdbcUrl, postgres.username, postgres.password))
       startApp(2500)
       def correlation = UUID.randomUUID()
-      def scope = ExecutionContext.empty().with(ExampleEntityContext.CORRELATION_ID, correlation)
+      def scope = ExecutionContext.empty().with(VideoContext.CORRELATION_ID, correlation)
             .with(ContextKey.of('local', String), 'private')
 
       when:
-      def result = app.getBean(Dispatcher).withContext(scope).execute(ExampleEntityCreateCommandDTO.builder()
-            .withLabel('Durable').withMinutes(new ExampleMinutes(5)).build())
+      def result = app.getBean(Dispatcher).withContext(scope).execute(VideoCreateCommandDTO.builder()
+            .withTitle('Domowa pizza').withDuration(new VideoDuration(12)).build())
 
       then:
       conditions.eventually {
@@ -69,7 +69,7 @@ class OutboxDeliverySpec extends Specification {
                and last_error_type is not null and available_at > current_timestamp''', Long) == 1
       }
 
-      db.queryForObject('select entity_id from example_creation_log', Long) == result.id.value()
+      db.queryForObject('select video_id from video_creation_log', Long) == result.id.value()
       db.queryForObject('select count(*) from fmz_inbox', Long) == 1
 
       when:
@@ -85,15 +85,15 @@ class OutboxDeliverySpec extends Specification {
                where sent_at is not null and last_error_type is null and lease_token is null''', Integer) == 3
       }
       db.queryForObject('select message_id from fmz_inbox', String) == id
-      db.queryForObject('select entity_id from example_creation_log', Long) == result.id.value()
-      db.queryForObject('select correlation_id from example_creation_log', UUID) == correlation
-      db.queryForObject('select message_id from example_creation_log', UUID).toString() == id
-      db.queryForObject('select causation_id from example_creation_log', UUID) == null
+      db.queryForObject('select video_id from video_creation_log', Long) == result.id.value()
+      db.queryForObject('select correlation_id from video_creation_log', UUID) == correlation
+      db.queryForObject('select message_id from video_creation_log', UUID).toString() == id
+      db.queryForObject('select causation_id from video_creation_log', UUID) == null
       events.size() == 3
       events.every { it.metadata() == [correlationId: correlation.toString()] }
       id != correlation.toString()
       events.every { it.id().toString() == id && it.payload() == result.id.value().toString() }
-      db.queryForObject('select count(*) from example_entity', Long) == 1
+      db.queryForObject('select count(*) from video', Long) == 1
       db.queryForObject('select count(*) from fmz_outbox', Long) == 1
    }
 }

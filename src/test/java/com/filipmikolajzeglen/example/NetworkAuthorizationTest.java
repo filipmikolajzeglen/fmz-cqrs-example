@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class NetworkAuthorizationTest
 {
-   private static final String CREATE = "{\"label\":\"First\",\"minutes\":15}";
+   private static final String CREATE = "{\"title\":\"Domowa pizza\",\"duration\":12}";
    private static final Metadata.Key<String> CLIENT = Metadata.Key.of("x-client-id", Metadata.ASCII_STRING_MARSHALLER);
    private static final Metadata.Key<String> AUTH = Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER);
    private static final List<String> CLIENTS = List.of("partner-a", "partner-b", "reader", "editor");
@@ -53,7 +53,7 @@ class NetworkAuthorizationTest
       SecretSource secrets = ref -> new SecretSource.Secret(
             editorOffline && ref.endsWith("/editor#token") ? null : tokens.get(ref.substring(ref.lastIndexOf('/') + 1, ref.indexOf('#'))), Instant.MAX);
       db.start();
-      app = (ServletWebServerApplicationContext) new SpringApplicationBuilder(ExampleConfiguration.class)
+      app = (ServletWebServerApplicationContext) new SpringApplicationBuilder(VideoConfiguration.class)
             .profiles("client-api")
             .initializers(ctx -> ctx.getBeanFactory().registerSingleton("networkSecrets", secrets))
             .run("--server.port=0", "--fmz.grpc.port=0", "--fmz.cqrs.outbox.enabled=false",
@@ -61,15 +61,15 @@ class NetworkAuthorizationTest
                   "--spring.datasource.password=" + db.getPassword(), "--spring.jpa.hibernate.ddl-auto=create-drop",
                   "--fmz.security.clients=" + clients);
       jdbc = app.getBean(JdbcTemplate.class);
-      base = "http://127.0.0.1:" + app.getWebServer().getPort() + "/entities";
-      channel = ManagedChannelBuilder.forAddress("127.0.0.1", app.getBean(ExampleGrpcServer.class).port())
+      base = "http://127.0.0.1:" + app.getWebServer().getPort() + "/videos";
+      channel = ManagedChannelBuilder.forAddress("127.0.0.1", app.getBean(VideoGrpcServer.class).port())
             .usePlaintext().build();
    }
 
    @BeforeEach
    void seed() throws Exception
    {
-      jdbc.execute("truncate example_entity, fmz_outbox");
+      jdbc.execute("truncate video, fmz_outbox");
       var result = request("partner-a", "POST", "", CREATE);
       assertEquals(201, result.statusCode(), result.body());
       id = json.readTree(result.body()).required("id").asLong();
@@ -105,13 +105,13 @@ class NetworkAuthorizationTest
             : HttpRequest.BodyPublishers.ofString(body)));
    }
 
-   private EntitiesGrpc.EntitiesBlockingStub stub(Metadata headers)
+   private VideosGrpc.VideosBlockingStub stub(Metadata headers)
    {
-      return EntitiesGrpc.newBlockingStub(channel)
+      return VideosGrpc.newBlockingStub(channel)
             .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers)).withDeadlineAfter(10, TimeUnit.SECONDS);
    }
 
-   private EntitiesGrpc.EntitiesBlockingStub rpc(String client)
+   private VideosGrpc.VideosBlockingStub rpc(String client)
    {
       var metadata = new Metadata();
       metadata.put(CLIENT, client);
@@ -149,7 +149,7 @@ class NetworkAuthorizationTest
          {
             case "Create" -> request(client, "POST", "", CREATE);
             case "Find" -> request(client, "GET", "?active=true", null);
-            default -> request(client, "PATCH", "/" + id, "{\"label\":{\"value\":\"Edited\"}}");
+            default -> request(client, "PATCH", "/" + id, "{\"title\":{\"value\":\"Edited\"}}");
          };
          assertEquals(allowed ? method.equals("Create") ? 201 : 200 : 403, response.statusCode(), response.body());
          if (!allowed) assertTrue(response.body().isEmpty());
@@ -160,9 +160,9 @@ class NetworkAuthorizationTest
          Runnable call = () -> {
             switch (method)
             {
-               case "Create" -> endpoint.create(CreateRequest.newBuilder().setLabel("New").setMinutes(15).build());
-               case "Find" -> assertEquals(1, endpoint.find(FindRequest.getDefaultInstance()).getEntitiesCount());
-               case "Update" -> endpoint.update(UpdateRequest.newBuilder().setId(id).setLabel("Edited").build());
+               case "Create" -> endpoint.create(CreateRequest.newBuilder().setTitle("New").setDuration(15).build());
+               case "Find" -> assertEquals(1, endpoint.find(FindRequest.getDefaultInstance()).getVideosCount());
+               case "Update" -> endpoint.update(UpdateRequest.newBuilder().setId(id).setTitle("Edited").build());
                default -> fail();
             }
          };
@@ -170,10 +170,10 @@ class NetworkAuthorizationTest
          else denied(Status.Code.PERMISSION_DENIED, call);
       }
       long writes = allowed && method.equals("Create") ? 2 : 1;
-      assertEquals(writes, count("example_entity"));
+      assertEquals(writes, count("video"));
       assertEquals(writes, count("fmz_outbox"));
-      assertEquals(allowed && method.equals("Update") ? "Edited" : "First",
-            jdbc.queryForObject("select label from example_entity where id=?", String.class, id));
+      assertEquals(allowed && method.equals("Update") ? "Edited" : "Domowa pizza",
+            jdbc.queryForObject("select title from video where id=?", String.class, id));
    }
 
    private void denied(Status.Code code, Runnable call)
@@ -210,35 +210,35 @@ class NetworkAuthorizationTest
    void projectionsPreservePresenceAndPatchSemanticsOnBothTransports() throws Exception
    {
       var grpc = rpc("partner-b");
-      var first = grpc.find(FindRequest.newBuilder().setActive(true).addColumns(Column.LABEL).build()).getEntities(0);
-      assertTrue(first.hasLabel());
+      var first = grpc.find(FindRequest.newBuilder().setActive(true).addColumns(Column.TITLE).build()).getVideos(0);
+      assertTrue(first.hasTitle());
       assertFalse(first.hasId());
-      assertFalse(first.hasMinutes());
-      var projected = request("reader", "GET", "?columns=LABEL,MINUTES&active=true", null);
+      assertFalse(first.hasDuration());
+      var projected = request("reader", "GET", "?columns=TITLE,DURATION&active=true", null);
       assertEquals(200, projected.statusCode());
-      assertEquals(json.readTree("[{\"label\":\"First\",\"minutes\":15}]"), json.readTree(projected.body()));
+      assertEquals(json.readTree("[{\"title\":\"Domowa pizza\",\"duration\":12}]"), json.readTree(projected.body()));
       assertEquals(200, request("editor", "PATCH", "/" + id, "{\"description\":{\"value\":\"Keep\"}}").statusCode());
       var update = UpdateRequest.newBuilder().setId(id).setActive(false);
       assertEquals("Keep", grpc.update(update.build()).getDescription());
       assertFalse(grpc.update(update.setClearDescription(Empty.getDefaultInstance()).build()).hasDescription());
-      assertEquals(1, grpc.find(FindRequest.newBuilder().setActive(false).build()).getEntitiesCount());
+      assertEquals(1, grpc.find(FindRequest.newBuilder().setActive(false).build()).getVideosCount());
       assertEquals(0, json.readTree(request("reader", "GET", "?active=true", null).body()).size());
       grpc.update(update.setDescription("Clear").build());
       assertEquals(200, request("editor", "PATCH", "/" + id, "{\"description\":{\"value\":null}}").statusCode());
-      assertFalse(grpc.find(FindRequest.getDefaultInstance()).getEntities(0).hasDescription());
+      assertFalse(grpc.find(FindRequest.getDefaultInstance()).getVideos(0).hasDescription());
    }
 
    @Test
    void rejectedInputsDoNotWrite() throws Exception
    {
-      assertEquals(400, request("editor", "PATCH", "/" + id, "{\"id\":99999,\"label\":{\"value\":\"Other\"}}").statusCode());
-      assertEquals(400, request("partner-a", "POST", "", "{\"label\":\"\",\"minutes\":15}").statusCode());
+      assertEquals(400, request("editor", "PATCH", "/" + id, "{\"id\":99999,\"title\":{\"value\":\"Other\"}}").statusCode());
+      assertEquals(400, request("partner-a", "POST", "", "{\"title\":\"\",\"duration\":12}").statusCode());
       assertEquals(400, request("editor", "PATCH", "/" + id, "{\"description\":null}").statusCode());
       assertEquals(400, request("reader", "GET", "?columns=INVALID", null).statusCode());
-      assertEquals(404, request("editor", "PATCH", "/99999", "{\"label\":{\"value\":\"Other\"}}").statusCode());
+      assertEquals(404, request("editor", "PATCH", "/99999", "{\"title\":{\"value\":\"Other\"}}").statusCode());
       denied(Status.Code.INVALID_ARGUMENT, () -> rpc("editor").find(FindRequest.newBuilder().addColumnsValue(99).build()));
       denied(Status.Code.NOT_FOUND, () -> rpc("editor").update(UpdateRequest.newBuilder().setId(99999).build()));
-      assertEquals(1, count("example_entity"));
+      assertEquals(1, count("video"));
       assertEquals(1, count("fmz_outbox"));
    }
 
@@ -250,11 +250,11 @@ class NetworkAuthorizationTest
       var old = rpc("partner-a");
       try
       {
-         Files.writeString(clients, original.replace("rest: [\"POST /entities\"]",
-               "grpc: [\"/example.v1.Entities/Create\"]"));
+         Files.writeString(clients, original.replace("rest: [\"POST /videos\"]",
+               "grpc: [\"/video.v1.Videos/Create\"]"));
          assertTrue(security.refresh());
          assertEquals(403, request("partner-a", "POST", "", CREATE).statusCode());
-         var create = CreateRequest.newBuilder().setLabel("Second").setMinutes(10).build();
+         var create = CreateRequest.newBuilder().setTitle("Second").setDuration(10).build();
          assertTrue(old.create(create).getActive());
          tokens.put("partner-a", SecretSource.generateToken());
          assertTrue(security.refresh());

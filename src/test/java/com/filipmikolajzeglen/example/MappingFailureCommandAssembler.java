@@ -8,18 +8,18 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 /** The same mapping failure can occur inside dispatch or after the dispatcher returns. */
 final class MappingFailureCommandAssembler implements CommandAssembler<MappingFailureCommandAssembler.MappingFailureCommandDTO,
-      ExampleEntity, ExampleEntityDTO>
+      Video, VideoDTO>
 {
-   static final class MappingFailureCommandDTO extends Command<ExampleEntityDTO> {}
+   static final class MappingFailureCommandDTO extends Command<VideoDTO> {}
 
    @Override
-   public ExampleEntityCreateCommand assemble(MappingFailureCommandDTO request)
+   public VideoCreateCommand assemble(MappingFailureCommandDTO request)
    {
-      return new ExampleEntityCreateCommand(new ExampleLabel("Test"), new ExampleMinutes(5), Choice.useDefault());
+      return new VideoCreateCommand(new VideoTitle("Test"), new VideoDuration(5), Choice.useDefault());
    }
 
    @Override
-   public Assembler<ExampleEntity, ExampleEntityDTO> resultAssembler()
+   public Assembler<Video, VideoDTO> resultAssembler()
    {
       return entity -> {
          if (entity.getId() == null)

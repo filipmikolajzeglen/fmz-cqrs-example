@@ -173,7 +173,7 @@
         <artifactId>spring-boot-maven-plugin</artifactId>
         <version>${version.spring-boot}</version>
         <configuration>
-          <mainClass>com.filipmikolajzeglen.example.ExampleApplication</mainClass>
+          <mainClass>com.filipmikolajzeglen.example.VideoApplication</mainClass>
           <classifier>server</classifier>
         </configuration>
         <executions>

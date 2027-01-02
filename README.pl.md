@@ -1,8 +1,26 @@
-# ExampleEntity w FMZ
+# Katalog wideo z FMZ CQRS
 
 [English](README.md) · **Polski**
 
-Jedna encja, dwie publiczne komendy, jedno zapytanie i lokalny odbiorca zdarzeń. Kod wywołań jest w [ExampleEntityUsage.java](src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java). [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) uruchamia te przykłady na PostgreSQL i sprawdza SQL.
+Autor dodaje film „Domowa pizza” o długości 12 minut. Widz otwiera listę aktywnych nagrań. [Prezentacja HTML](docs/fmz-cqrs.html) pokazuje te same operacje, ich kod oraz animacje dostarczania zdarzeń. Pobierz plik, otwórz go w przeglądarce i użyj strzałek. Klawisz `T` otwiera spis treści.
+
+[Video](src/main/java/com/filipmikolajzeglen/example/Video.java) przechowuje metadane filmu. Plik wideo pozostaje poza katalogiem. Pole `duration` podajemy w pełnych minutach. [VideoUsage](src/test/java/com/filipmikolajzeglen/example/VideoUsage.java) pokazuje tworzenie, edycję i odczyt. [VideoSpec](src/test/groovy/com/filipmikolajzeglen/example/VideoSpec.groovy) sprawdza te operacje na PostgreSQL.
+
+**Zmiana kontraktu przykładu.** Uruchom katalog na świeżej bazie demonstracyjnej. Nowe nazwy to `/videos`, `video.v1.Videos`, `title`, `duration` i `video.created.v1`. Zaktualizuj klientów, plik uprawnień i wygenerowane klasy z [videos.proto](src/main/proto/videos.proto). Projekt nie migruje danych ani zaległych zdarzeń poprzedniego przykładu. Filtr `active=true` wybiera widok listy. Sam dostęp do metody wyszukiwania nie ogranicza klienta do aktywnych filmów.
+
+## Spring Data JPA i FMZ na tych samych danych
+
+Z JDK 21, Mavenem, lokalnie zainstalowanymi bibliotekami FMZ i uruchomionym Dockerem wykonaj `mvn test -Dtest=VideoCatalogComparisonTest`. [Test porównawczy](src/test/java/com/filipmikolajzeglen/springdata/VideoCatalogComparisonTest.java) uruchamia oba warianty na tym samym PostgreSQL w osobnych tabelach. Tworzy filmy „Domowa pizza”, „Apetyt” i „Próba”, a następnie ukrywa „Próbę”.
+
+| Operacja | Spring Data JPA | FMZ |
+| --- | --- | --- |
+| Zapis filmu i wiadomości | [VideoService](src/test/java/com/filipmikolajzeglen/springdata/VideoService.java) ma dwie operacje `save` w jednej transakcji | [VideoCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/VideoCreateCommandExecutor.java) zapisuje film i zgłasza `VideoCreatedEvent` |
+| Lista aktywnych | [VideoRepository](src/test/java/com/filipmikolajzeglen/springdata/VideoRepository.java) zwraca rekordy `VideoSummary` | [VideoQuery](src/main/java/com/filipmikolajzeglen/example/VideoQuery.java) przyjmuje filtr i wybór kolumn, a `all()` zwraca listę |
+| Licznik | `countByActiveTrue()` | Ten sam obiekt zapytania ze strategią `count()` |
+
+W obu wariantach test sprawdza wybór tylko kolumn `title` i `duration`, kolejność „Apetyt” (5 min), „Domowa pizza” (12 min), wynik licznika 2 i wycofanie zapisu filmu po błędzie zapisu zdarzenia. To porównanie zachowania. Nie mierzy czasu wykonania.
+
+Wariant Spring Data JPA używa zwykłego serwisu i repozytoriów bez importów FMZ. Działa w źródłach testowych, poza skanowaniem aplikacji. Zakres porównania zapisu kończy się na trwałym dodaniu wiadomości do kolejki. W FMZ dalszą wysyłkę i obsługę duplikatów sprawdza [OutboxDeliverySpec](src/test/groovy/com/filipmikolajzeglen/example/OutboxDeliverySpec.groovy).
 
 ## Konwencja argumentów
 
@@ -14,47 +32,47 @@ Typy `Input` i `Choice` pochodzą z pakietu `com.filipmikolajzeglen.values`. Ass
 | `Input<String> description` przy zmianie | `Input.omitted()` zachowuje opis | `Input.of("Opis")` ustawia opis, `Input.of(null)` go usuwa |
 | `Input<Boolean> active` w zapytaniu | Brak filtra | `Input.of(false)` wybiera tylko nieaktywne rekordy |
 
-Identyfikator aktualizacji jest wymagany. Jawny `null` w `label`, `minutes` lub `active` jest niedozwolony przy zapisie. Do odczytu z wynikiem 0..1 użyj `ResultStrategy.optional()`. Zwróci `java.util.Optional`.
+Identyfikator aktualizacji jest wymagany. Jawny `null` w `title`, `duration` lub `active` jest niedozwolony przy zapisie. Do odczytu z wynikiem 0..1 użyj `ResultStrategy.optional()`. Zwróci `java.util.Optional`.
 
 ## Typy domenowe i walidacja
 
 | Pole | DTO w Javie | Model i baza |
 | --- | --- | --- |
-| `id` | `ExampleEntityId` | JPA generuje `Long`. Zapytanie rozwija ID przy budowaniu filtra. Assembler wyniku opakowuje odczytany identyfikator. |
-| `label` | `String` | [ExampleLabel](src/main/java/com/filipmikolajzeglen/example/ExampleLabel.java) odrzuca puste i białe napisy, usuwa skrajne białe znaki. Konwerter zapisuje tekst. |
-| `minutes` | `ExampleMinutes` | [ExampleMinutes](src/main/java/com/filipmikolajzeglen/example/ExampleMinutes.java) wymaga dodatniego `int`. [ExampleMinutesConverter](src/main/java/com/filipmikolajzeglen/example/ExampleMinutesConverter.java) zapisuje liczbę całkowitą i odtwarza VO tym samym konstruktorem. |
+| `id` | `VideoId` | JPA generuje `Long`. Konstruktor `VideoId` wymaga wartości dodatniej. Zapytanie rozwija ID przy budowaniu filtra. Assembler wyniku opakowuje odczytany identyfikator. |
+| `title` | `String` | [VideoTitle](src/main/java/com/filipmikolajzeglen/example/VideoTitle.java) odrzuca puste i białe napisy, usuwa skrajne białe znaki. Konwerter zapisuje tekst. |
+| `duration` | `VideoDuration` | [VideoDuration](src/main/java/com/filipmikolajzeglen/example/VideoDuration.java) wymaga dodatniego `int`. [VideoDurationConverter](src/main/java/com/filipmikolajzeglen/example/VideoDurationConverter.java) zapisuje liczbę całkowitą i odtwarza VO tym samym konstruktorem. |
 
-W kodzie Java przekaż `new ExampleMinutes(15)` i `new ExampleEntityId(1L)`. W JSON nadal są to liczby. Assembler aktualizacji przekształca `Input<String>` w `Input<ExampleLabel>` przez `Assembler.input`. Przekazuje gotowe `Input<ExampleMinutes>` bez zmian.
+W kodzie Java przekaż `new VideoDuration(15)` i `new VideoId(1L)`. W JSON nadal są to liczby. Assembler aktualizacji przekształca `Input<String>` w `Input<VideoTitle>` przez `Assembler.input`. Przekazuje gotowe `Input<VideoDuration>` bez zmian.
 
-`@EnableCqrs` z beanem `jakarta.validation.Validator` sprawdza każdą przekazaną operację. Publiczne DTO przechodzi walidację przed assemblerem, a operacja wewnętrzna przed wykonaniem. Dla `Input<@NotNull ExampleMinutes>` pominięcie jest poprawne, a jawny `null` powoduje `ConstraintViolationException`. `ValidationErrors.from(exception)` zwraca błędy z polami `path`, `code` i `message`. Przy konstruowaniu VO tę samą strukturę daje `InvalidValueException.at("minutes")`, np. z kodem `minutes.positive`.
+`@EnableCqrs` z beanem `jakarta.validation.Validator` sprawdza każdą przekazaną operację. Publiczne DTO przechodzi walidację przed assemblerem, a operacja wewnętrzna przed wykonaniem. Dla `Input<@NotNull VideoDuration>` pominięcie jest poprawne, a jawny `null` powoduje `ConstraintViolationException`. `ValidationErrors.from(exception)` zwraca błędy z polami `path`, `code` i `message`. Przy konstruowaniu VO tę samą strukturę daje `InvalidValueException.at("duration")`, np. z kodem `duration.positive`.
 
 Test używa schematu tworzonego przez Hibernate. Dla istniejącej bazy przenieś `NOT NULL` i `CHECK` do migracji oraz sprawdź wcześniejsze dane. SQL `trim` sprawdza zwykłe spacje, a Java `isBlank` rozpoznaje również inne białe znaki.
 
 ## Pełna encja albo wybrane kolumny
 
 ```java
-var full = ExampleEntityQuery.builder()
+var full = VideoQuery.builder()
       .withActive(Input.of(true))
       .build();
 
-var partial = ExampleEntityQuery.builder()
+var partial = VideoQuery.builder()
       .withActive(Input.of(true))
-      .withColumns(Input.of(List.of(ExampleEntity::getLabel, ExampleEntity::getMinutes)))
+      .withColumns(Input.of(List.of(Video::getTitle, Video::getDuration)))
       .build();
 
-var entities = dispatcher.perform(full, ResultStrategy.all());
+var videos = dispatcher.perform(full, ResultStrategy.all());
 var rows = dispatcher.perform(partial, ResultStrategy.all());
 ```
 
-[ExampleEntityQuery](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQuery.java) przechowuje `id`, `active`, `minutes` i `columns`. Konstruktor kopiuje przekazane kolumny. Pole `columns` ma typ `Input<Collection<Getter<ExampleEntity, ?>>>`. Getter wskazuje właściwość encji i pozwala łączyć pola różnych typów w jednym zapytaniu.
+[VideoQuery](src/main/java/com/filipmikolajzeglen/example/VideoQuery.java) przechowuje `id`, `active`, `duration` i `columns`. Konstruktor kopiuje przekazane kolumny. Pole `columns` ma typ `Input<Collection<Getter<Video, ?>>>`. Getter wskazuje właściwość encji i pozwala łączyć pola różnych typów w jednym zapytaniu.
 
 ```java
-var query = DatabaseQuery.builder(ExampleEntity.class)
+var query = DatabaseQuery.builder(Video.class)
       .optionally().columns(columns)
-      .property(ExampleEntity::getId).optionally().equalTo(id.map(ExampleEntityId::value))
-      .property(ExampleEntity::getMinutes).optionally().equalTo(minutes)
-      .property(ExampleEntity::getActive).optionally().equalTo(active)
-      .orderBy(ExampleEntity::getLabel, Order.Direction.ASC)
+      .property(Video::getId).optionally().equalTo(id.map(VideoId::value))
+      .property(Video::getDuration).optionally().equalTo(duration)
+      .property(Video::getActive).optionally().equalTo(active)
+      .orderBy(Video::getTitle, Order.Direction.ASC)
       .build();
 
 return context.perform(query, resultStrategy);
@@ -63,37 +81,37 @@ return context.perform(query, resultStrategy);
 | Wybór kolumn | Wynik |
 |---|---|
 | Pominięte `withColumns` lub `withColumns(Input.of(List.of()))` | Pełna encja JPA. |
-| `withColumns(Input.of(List.of(ExampleEntity::getLabel, ExampleEntity::getMinutes)))` | SQL pobiera `label` i `minutes`. Pozostałe pola są `null`. |
+| `withColumns(Input.of(List.of(Video::getTitle, Video::getDuration)))` | SQL pobiera `title` i `duration`. Pozostałe pola są `null`. |
 | Powtórzenie pola | Błąd przed wysłaniem SQL. |
 
-Dla stałego wyboru użyj `.select(ExampleEntity::getLabel, ExampleEntity::getMinutes)` albo `.select(getters)` z niepustą kolekcją. Dla opcjonalnego wyboru `.optionally().columns(columns)` pomija brak wartości i pustą kolekcję. `Input.of(null)` jest błędem dla kolekcji kolumn. Przy porównaniu `equalTo` taki argument oznacza SQL `IS NULL`. Jeżeli ten sam builder ma już ograniczenie, pominięcie zachowuje je. Do jego usunięcia służy `selectAll()`. Częściowa encja jest przeznaczona wyłącznie do odczytu. Pola mogą nadal służyć do filtrowania i sortowania, nawet jeśli ich wartości nie są pobierane.
+Dla stałego wyboru użyj `.select(Video::getTitle, Video::getDuration)` albo `.select(getters)` z niepustą kolekcją. Dla opcjonalnego wyboru `.optionally().columns(columns)` pomija brak wartości i pustą kolekcję. `Input.of(null)` jest błędem dla kolekcji kolumn. Przy porównaniu `equalTo` taki argument oznacza SQL `IS NULL`. Jeżeli ten sam builder ma już ograniczenie, pominięcie zachowuje je. Do jego usunięcia służy `selectAll()`. Częściowa encja jest przeznaczona wyłącznie do odczytu. Pola mogą nadal służyć do filtrowania i sortowania, nawet jeśli ich wartości nie są pobierane.
 
 ## Paginacja z kursorem w obu kierunkach
 
 ```java
-var query = ExampleEntityQueryDTO.builder()
+var query = VideoQueryDTO.builder()
       .withActive(Input.of(true))
-      .withColumns(Input.of(List.of(ExampleEntityColumn.LABEL)))
+      .withColumns(Input.of(List.of(VideoColumn.TITLE)))
       .build();
 
 var first = dispatcher.perform(query,
-      ResultStrategy.<ExampleEntityDTO>cursor(20).orderedByDesc("minutes"));
+      ResultStrategy.<VideoDTO>cursor(20).orderedByDesc("duration"));
 
 if (first.hasNext()) {
     var next = dispatcher.perform(query,
-          ResultStrategy.<ExampleEntityDTO>cursor(20, first.getNextCursor())
-                .orderedByDesc("minutes"));
+          ResultStrategy.<VideoDTO>cursor(20, first.getNextCursor())
+                .orderedByDesc("duration"));
     if (next.hasPrevious()) {
         var back = dispatcher.perform(query,
-              ResultStrategy.<ExampleEntityDTO>cursor(20, next.getPreviousCursor())
-                    .orderedByDesc("minutes"));
+              ResultStrategy.<VideoDTO>cursor(20, next.getPreviousCursor())
+                    .orderedByDesc("duration"));
     }
 }
 ```
 
-Każde wywołanie wykonuje jedno zapytanie. Baza sortuje po minutach malejąco, a następnie po etykiecie i identyfikatorze rosnąco. SQL pobiera `label`, `minutes` i `id`. W DTO tylko `label` ma przypisaną wartość. Assembler dostaje maksymalnie 20 wyników. Dodatkowy wiersz pozwala stwierdzić, czy istnieje kolejna strona. Kursor do przodu pochodzi z ostatniego widocznego wiersza, a do tyłu z pierwszego. W obu kierunkach wywołujesz `cursor(limit, token)`. Przy cofaniu baza odwraca porównania i kolejność, a performer przywraca kolejność prezentacji przed przekazaniem wyników do assemblera.
+Każde wywołanie wykonuje jedno zapytanie. Baza sortuje po minutach malejąco, a następnie po tytule i identyfikatorze rosnąco. SQL pobiera `title`, `duration` i `id`. W DTO tylko `title` ma przypisaną wartość. Assembler dostaje maksymalnie 20 wyników. Dodatkowy wiersz pozwala stwierdzić, czy istnieje kolejna strona. Kursor do przodu pochodzi z ostatniego widocznego wiersza, a do tyłu z pierwszego. W obu kierunkach wywołujesz `cursor(limit, token)`. Przy cofaniu baza odwraca porównania i kolejność, a performer przywraca kolejność prezentacji przed przekazaniem wyników do assemblera.
 
-`hasPrevious()` i `hasNext()` sygnalizują dostępne strony. Na pierwszej `getPreviousCursor()` zwraca `null`. Dla pustej strony oba kursory są puste. Przy kontynuacji podzapytanie `EXISTS` sprawdza drugą stronę z bieżącymi filtrami w tym samym SQL. Test `activeLabels` przechodzi przez trzy strony, wraca do pierwszej i ponownie przechodzi naprzód.
+`hasPrevious()` i `hasNext()` sygnalizują dostępne strony. Na pierwszej `getPreviousCursor()` zwraca `null`. Dla pustej strony oba kursory są puste. Przy kontynuacji podzapytanie `EXISTS` sprawdza drugą stronę z bieżącymi filtrami w tym samym SQL. Test `activeTitles` przechodzi przez trzy strony, wraca do pierwszej i ponownie przechodzi naprzód.
 
 Wybierz `cursor` przy ładowaniu kolejnych rekordów bez liczenia całości. `paged` obsługuje skok do numeru strony i liczbę wszystkich wyników, a `sliced` działa od podanego przesunięcia. Na ostatniej stronie `getNextCursor()` zwraca `null`. W kolejnych żądaniach zachowaj filtry i sortowanie.
 
@@ -102,41 +120,41 @@ Token Base64 zawiera wartości kluczy, również tych pominiętych w DTO. Jest c
 ## DTO i assemblery
 
 ```java
-var created = dispatcher.execute(ExampleEntityCreateCommandDTO.builder()
-      .withLabel("A").withMinutes(new ExampleMinutes(15)).build());
+var created = dispatcher.execute(VideoCreateCommandDTO.builder()
+      .withTitle("Domowa pizza").withDuration(new VideoDuration(12)).build());
 
-var updated = dispatcher.execute(ExampleEntityUpdateCommandDTO.builder()
+var updated = dispatcher.execute(VideoUpdateCommandDTO.builder()
       .withId(created.getId())
-      .withMinutes(Input.of(new ExampleMinutes(30)))
+      .withDuration(Input.of(new VideoDuration(30)))
       .withActive(Input.of(false))
       .withDescription(Input.of("Opis"))
       .build());
 
-var query = ExampleEntityQueryDTO.builder()
+var query = VideoQueryDTO.builder()
       .withActive(Input.of(false))
-      .withMinutes(Input.of(new ExampleMinutes(30)))
-      .withColumns(Input.of(List.of(ExampleEntityColumn.LABEL, ExampleEntityColumn.MINUTES)))
+      .withDuration(Input.of(new VideoDuration(30)))
+      .withColumns(Input.of(List.of(VideoColumn.TITLE, VideoColumn.DURATION)))
       .build();
 
 var rows = dispatcher.perform(query, ResultStrategy.all());
 ```
 
-[ExampleEntityQueryAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQueryAssembler.java) zmienia publiczne nazwy na gettery encji. [ExampleEntityDTOAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityDTOAssembler.java) używa `StandardMapper` i jest wspólny dla odczytu oraz obu komend. Pola `Boolean` i `ExampleMinutes` mogą mieć wartość `null`, dzięki czemu pominięcia nie pomylisz z jawnym `false` ani z liczbą minut. Model DTO ma stały zestaw pól. Przy odczycie sam wynik DTO nie rozróżnia pominiętej kolumny od SQL `NULL`.
+[VideoQueryAssembler](src/main/java/com/filipmikolajzeglen/example/VideoQueryAssembler.java) zmienia publiczne nazwy na gettery encji. [VideoDTOAssembler](src/main/java/com/filipmikolajzeglen/example/VideoDTOAssembler.java) używa `StandardMapper` i jest wspólny dla odczytu oraz obu komend. Pola `Boolean` i `VideoDuration` mogą mieć wartość `null`, dzięki czemu pominięcia nie pomylisz z jawnym `false` ani z liczbą minut. Model DTO ma stały zestaw pól. Przy odczycie sam wynik DTO nie rozróżnia pominiętej kolumny od SQL `NULL`.
 
 | Operacja wewnętrzna | Assembler wejścia | Co się dzieje |
 |---|---|---|
-| [ExampleEntityCreateCommand](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommand.java) | [ExampleEntityCreateCommandAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandAssembler.java) | Tworzy encję i zapisuje ją przez `DatabaseCommand.create`. |
-| [ExampleEntityUpdateCommand](src/main/java/com/filipmikolajzeglen/example/ExampleEntityUpdateCommand.java) | [ExampleEntityUpdateCommandAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityUpdateCommandAssembler.java) | Pobiera pełną encję po ID i wywołuje `update`. JPA zapisuje zmianę przy zatwierdzeniu transakcji. |
-| [ExampleEntityQuery](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQuery.java) | [ExampleEntityQueryAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQueryAssembler.java) | Przekazuje wybrane kolumny i opcjonalne filtry do `DatabaseQuery`. |
+| [VideoCreateCommand](src/main/java/com/filipmikolajzeglen/example/VideoCreateCommand.java) | [VideoCreateCommandAssembler](src/main/java/com/filipmikolajzeglen/example/VideoCreateCommandAssembler.java) | Tworzy encję i zapisuje ją przez `DatabaseCommand.create`. |
+| [VideoUpdateCommand](src/main/java/com/filipmikolajzeglen/example/VideoUpdateCommand.java) | [VideoUpdateCommandAssembler](src/main/java/com/filipmikolajzeglen/example/VideoUpdateCommandAssembler.java) | Pobiera pełną encję po ID i wywołuje `update`. JPA zapisuje zmianę przy zatwierdzeniu transakcji. |
+| [VideoQuery](src/main/java/com/filipmikolajzeglen/example/VideoQuery.java) | [VideoQueryAssembler](src/main/java/com/filipmikolajzeglen/example/VideoQueryAssembler.java) | Przekazuje wybrane kolumny i opcjonalne filtry do `DatabaseQuery`. |
 
-[ExampleEntity](src/main/java/com/filipmikolajzeglen/example/ExampleEntity.java) wymaga gotowych wartości domenowych przy tworzeniu i zachowuje pominięte pola przy zmianie. `@Version` chroni zapis przy równoczesnej modyfikacji. Spring rejestruje assemblery dzięki `@Component` i `@EnableCqrs`. Executor tworzenia i autonomiczna komenda aktualizacji implementują `execute`, a zapytanie `perform`.
+[Video](src/main/java/com/filipmikolajzeglen/example/Video.java) wymaga gotowych wartości domenowych przy tworzeniu i zachowuje pominięte pola przy zmianie. `@Version` chroni zapis przy równoczesnej modyfikacji. Spring rejestruje assemblery dzięki `@Component` i `@EnableCqrs`. Executor tworzenia i autonomiczna komenda aktualizacji implementują `execute`, a zapytanie `perform`.
 
 ## JSON komendy częściowej aktualizacji
 
-Spring Boot rejestruje moduł Jacksona dostarczony przez `@EnableCqrs`. [ExampleConfiguration](src/main/java/com/filipmikolajzeglen/example/ExampleConfiguration.java) rejestruje dwa beany `ScalarCodec` dla ID i minut. Zapis `30` jest poprawny, a `30.0`, `30.5`, `"30"` i liczby spoza zakresu typu są odrzucane przed wysłaniem SQL. Test odczytuje poniższe postacie DTO, przekazuje je do dispatchera i sprawdza wynik w PostgreSQL.
+Spring Boot rejestruje moduł Jacksona dostarczony przez `@EnableCqrs`. [VideoConfiguration](src/main/java/com/filipmikolajzeglen/example/VideoConfiguration.java) rejestruje dwa beany `ScalarCodec` dla ID i minut. Zapis `30` jest poprawny, a `30.0`, `30.5`, `"30"` i liczby spoza zakresu typu są odrzucane przed wysłaniem SQL. Test odczytuje poniższe postacie DTO, przekazuje je do dispatchera i sprawdza wynik w PostgreSQL.
 
 ```json
-{"id":1,"minutes":{"value":30}}
+{"id":1,"duration":{"value":30}}
 ```
 
 Powyższa komenda zachowa poprzedni opis. Kolejna wyczyści sam opis.
@@ -149,42 +167,42 @@ Powyższa komenda zachowa poprzedni opis. Kolejna wyczyści sam opis.
 
 ## Gdzie kończy się transakcja?
 
-Dwa testy w [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) wywołują ten sam [assembler zgłaszający wyjątek](src/test/java/com/filipmikolajzeglen/example/MappingFailureCommandAssembler.java) po nadaniu ID przez PostgreSQL. Przy publicznej komendzie obsługiwanej przez `CommandAssembler` transakcja nadal trwa. Wyjątek powoduje wycofanie zapisu. Dla samodzielnego `CommandAdapter` bez zewnętrznej transakcji zapis jest już zatwierdzony. Ponowienie całej komendy mogłoby go powielić.
+Dwa testy w [VideoSpec](src/test/groovy/com/filipmikolajzeglen/example/VideoSpec.groovy) wywołują ten sam [assembler zgłaszający wyjątek](src/test/java/com/filipmikolajzeglen/example/MappingFailureCommandAssembler.java) po nadaniu ID przez PostgreSQL. Przy publicznej komendzie obsługiwanej przez `CommandAssembler` transakcja nadal trwa. Wyjątek powoduje wycofanie zapisu. Dla samodzielnego `CommandAdapter` bez zewnętrznej transakcji zapis jest już zatwierdzony. Ponowienie całej komendy mogłoby go powielić.
 
 Każde wywołanie pobierające stronę kursorową jest osobnym odczytem, o ile wywołujący nie zapewni szerszej transakcji. Kursor przechowuje pozycję. Nie utrwala migawki bazy.
 
 ### Czy komenda zewnętrzna może zapisać wynik zastępczy?
 
-[ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) sprawdza trzy przypadki na PostgreSQL.
+[VideoSpec](src/test/groovy/com/filipmikolajzeglen/example/VideoSpec.groovy) sprawdza trzy przypadki na PostgreSQL.
 
 1. `RecoverCommand` przechwytuje wyjątek zgłoszony przez assembler wyniku komendy wewnętrznej po wstawieniu rekordu. Zapis zastępczy także trafia do PostgreSQL. Wspólna transakcja ma status `rollback-only`, więc oba zapisy zostają wycofane. Wywołujący otrzymuje `CommandRollbackException` z błędem assemblera jako przyczyną.
-2. Walidacja odrzuca pustą etykietę przed wejściem do interceptora transakcyjnego komendy wewnętrznej. `RecoverCommand` może obsłużyć błąd walidacji i zatwierdzić zapis zastępczy.
+2. Walidacja odrzuca pusty tytuł przed wejściem do interceptora transakcyjnego komendy wewnętrznej. `RecoverCommand` może obsłużyć błąd walidacji i zatwierdzić zapis zastępczy.
 3. `StaleUpdateCommand` wczytuje rekord, a drugie połączenie zatwierdza konkurencyjną zmianę. Hibernate wykrywa nieaktualną wartość `@Version` podczas zatwierdzania transakcji. Wywołujący otrzymuje `OptimisticLockingFailureException` ze Springa. W bazie pozostaje zmiana z drugiego połączenia.
 
 ## Lokalny kontekst wykonania
 
-[ExampleEntityUsage.createWithCorrelation](src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java) przypisuje przekazany przez wywołującego `UUID requestId` do jednego wywołania dispatchera. Oba assemblery DTO i zagnieżdżone operacje mogą go odczytać bez dodawania pola do komendy lub encji.
+[VideoUsage.createWithCorrelation](src/test/java/com/filipmikolajzeglen/example/VideoUsage.java) przypisuje przekazany przez wywołującego `UUID requestId` do jednego wywołania dispatchera. Oba assemblery DTO i zagnieżdżone operacje mogą go odczytać bez dodawania pola do komendy lub encji.
 
 ```java
-var execution = ExecutionContext.empty().with(ExampleEntityContext.CORRELATION_ID, requestId);
-var command = ExampleEntityCreateCommandDTO.builder()
-      .withLabel("A").withMinutes(new ExampleMinutes(15)).build();
+var execution = ExecutionContext.empty().with(VideoContext.CORRELATION_ID, requestId);
+var command = VideoCreateCommandDTO.builder()
+      .withTitle("Domowa pizza").withDuration(new VideoDuration(12)).build();
 return dispatcher.withContext(execution).execute(command);
 ```
 
-[ExampleEntityContext](src/main/java/com/filipmikolajzeglen/example/ExampleEntityContext.java) deklaruje `CORRELATION_ID` przez `ContextKey.forAfterCommit`. Gdy klucz jest obecny, [ExampleEntityCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java) odczytuje go w `afterCommit` przez `ExecutionContextProvider.current()` i publikuje lokalne zdarzenie Springa [ExampleEntityCreationReceipt](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreationReceipt.java). Wycofanie transakcji, również po błędzie assemblera wyniku, anuluje tę operację i zapis do Outboxa.
+[VideoContext](src/main/java/com/filipmikolajzeglen/example/VideoContext.java) deklaruje `CORRELATION_ID` przez `ContextKey.forAfterCommit`. Gdy klucz jest obecny, [VideoCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/VideoCreateCommandExecutor.java) odczytuje go w `afterCommit` przez `ExecutionContextProvider.current()` i publikuje lokalne zdarzenie Springa [VideoCreationReceipt](src/main/java/com/filipmikolajzeglen/example/VideoCreationReceipt.java). Wycofanie transakcji, również po błędzie assemblera wyniku, anuluje tę operację i zapis do Outboxa.
 
-Lokalne potwierdzenie nie ma ponowień. Trwałe zdarzenie `ExampleEntityCreatedEvent` zachowuje format v1 i własny identyfikator wiadomości. O zapisie metadanych w Outboxie decyduje osobna konfiguracja.
+Lokalne potwierdzenie nie ma ponowień. Trwałe zdarzenie `VideoCreatedEvent` zachowuje format v1 i własny identyfikator wiadomości. O zapisie metadanych w Outboxie decyduje osobna konfiguracja.
 
 ## MDC i polityki aplikacyjne
 
-[ExampleConfiguration](src/main/java/com/filipmikolajzeglen/example/ExampleConfiguration.java) wybiera cztery pola do logowania i definiuje regułę dla komendy zapisującej dziennik. Sposób wywołania dispatchera pozostaje bez zmian.
+[VideoConfiguration](src/main/java/com/filipmikolajzeglen/example/VideoConfiguration.java) wybiera cztery pola do logowania i definiuje regułę dla komendy zapisującej dziennik. Sposób wywołania dispatchera pozostaje bez zmian.
 
 ```java
 @Bean
 MdcContext mdcContext()
 {
-   return MdcContext.of(ExampleEntityContext.CORRELATION_ID, InboxContext.CAUSATION_ID)
+   return MdcContext.of(VideoContext.CORRELATION_ID, InboxContext.CAUSATION_ID)
          .with(InboxContext.MESSAGE_ID, "messageId")
          .with(InboxContext.SUBSCRIBER_ID, "subscriberId");
 }
@@ -192,12 +210,12 @@ MdcContext mdcContext()
 @Bean
 ExecutionPolicy creationLogPolicy()
 {
-   return ExecutionPolicy.forOperation(ExampleEntityLogCreationCommand.class, (context, command) -> {
+   return ExecutionPolicy.forOperation(VideoLogCreationCommand.class, (context, command) -> {
       if (context.find(InboxContext.MESSAGE_ID).isEmpty()
-            || !ExampleEntityEventSubscriber.SUBSCRIBER.equals(context.find(InboxContext.SUBSCRIBER_ID).orElse(null)))
+            || !VideoEventSubscriber.SUBSCRIBER.equals(context.find(InboxContext.SUBSCRIBER_ID).orElse(null)))
       {
          throw new IllegalStateException("The creation log requires Inbox subscriber "
-               + ExampleEntityEventSubscriber.SUBSCRIBER);
+               + VideoEventSubscriber.SUBSCRIBER);
       }
    });
 }
@@ -212,37 +230,37 @@ W wynikach testów można prześledzić wywołanie `createWithCorrelation`. Wzor
 | Inbox i komenda zapisująca dziennik | `messageId`, `subscriberId` oraz zaimportowane `correlationId` i `causationId`, jeśli występują |
 | Powrót, wyjątek lub duplikat | Przywrócenie poprzednich wartości w wątku wywołującym |
 
-`creationLogPolicy` sprawdza identyfikator wiadomości i nazwę odbiorcy przed zapisem. Jeśli odmowa przerwie obsługę w Inboxie, transakcja wycofa potwierdzenie odbioru i zapis do dziennika. [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) sprawdza rzeczywiste wpisy w logach, próbę bezpośredniego wywołania z podrobionymi polami MDC, błędnego odbiorcę oraz poprawne ponowienie.
+`creationLogPolicy` sprawdza identyfikator wiadomości i nazwę odbiorcy przed zapisem. Jeśli odmowa przerwie obsługę w Inboxie, transakcja wycofa potwierdzenie odbioru i zapis do dziennika. [VideoSpec](src/test/groovy/com/filipmikolajzeglen/example/VideoSpec.groovy) sprawdza rzeczywiste wpisy w logach, próbę bezpośredniego wywołania z podrobionymi polami MDC, błędnego odbiorcę oraz poprawne ponowienie.
 
 Reguła sprawdza kontekst dostarczenia. Lokalny kod może sam zbudować kontekst. Uwierzytelnianie i sprawdzanie uprawnień użytkownika należy do zaufanego serwisu aplikacji. Pomiń dane logowania i dane osobowe w MDC oraz nagłówkach wiadomości.
 
 ## Transactional Outbox
 
-[ExampleEntityCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java) zapisuje encję i zleca publikację typowanego zdarzenia w jednej transakcji. Wywołanie `dispatcher.execute(createDTO)` pozostaje takie samo. Błąd assemblera wycofuje oba zapisy.
+[VideoCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/VideoCreateCommandExecutor.java) zapisuje encję i zleca publikację typowanego zdarzenia w jednej transakcji. Wywołanie `dispatcher.execute(createDTO)` pozostaje takie samo. Błąd assemblera wycofuje oba zapisy.
 
 ```java
-var entity = context.execute(DatabaseCommand.create(command.newEntity()));
-context.execute(EventPublishCommand.of(new ExampleEntityCreatedEvent(new ExampleEntityId(entity.getId()))));
-return entity;
+var video = context.execute(DatabaseCommand.create(command.newVideo()));
+context.execute(EventPublishCommand.of(new VideoCreatedEvent(new VideoId(video.getId()))));
+return video;
 ```
 
-[ExampleEntityCreatedEvent](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreatedEvent.java) zachowuje dotychczasowy temat `example-entity.created.v1` i liczbę w treści JSON. Stały UUID jest częścią koperty. Nadal można obsłużyć oczekujące wiadomości v1. [Nadawca](src/main/java/com/filipmikolajzeglen/example/ExampleEntityOutboxSender.java) używa synchronicznych zdarzeń Springa jako lokalnego transportu.
+[VideoCreatedEvent](src/main/java/com/filipmikolajzeglen/example/VideoCreatedEvent.java) definiuje temat `video.created.v1` i liczbę w treści JSON. Stały UUID jest częścią koperty. [Nadawca](src/main/java/com/filipmikolajzeglen/example/VideoOutboxSender.java) używa synchronicznych zdarzeń Springa jako lokalnego transportu.
 
 ### Korelacja po restarcie
 
-[ExampleConfiguration](src/main/java/com/filipmikolajzeglen/example/ExampleConfiguration.java) wybiera do trwałego zapisu ten sam klucz, którego używa `createWithCorrelation`.
+[VideoConfiguration](src/main/java/com/filipmikolajzeglen/example/VideoConfiguration.java) wybiera do trwałego zapisu ten sam klucz, którego używa `createWithCorrelation`.
 
 ```java
 @Bean
 OutboxContext outboxContext()
 {
-   return OutboxContext.of(ExampleEntityContext.CORRELATION_ID).withCausationId();
+   return OutboxContext.of(VideoContext.CORRELATION_ID).withCausationId();
 }
 ```
 
-Przykład zapisuje `correlationId` w `fmz_outbox.metadata_json` w tej samej transakcji co encję. [ExampleEntityOutboxSender](src/main/java/com/filipmikolajzeglen/example/ExampleEntityOutboxSender.java) przekazuje całą kopertę lokalnym odbiorcom Springa. Przy każdej próbie `message.metadata().get("correlationId")` zawiera pierwotny UUID jako tekst. Wywołanie bez klucza zapisuje SQL `NULL` i dostarcza pustą mapę. Dwie wiadomości o tej samej korelacji nadal tworzą dwa wpisy dziennika, ponieważ Inbox rozpoznaje duplikaty po odbiorcy i identyfikatorze wiadomości.
+Przykład zapisuje `correlationId` w `fmz_outbox.metadata_json` w tej samej transakcji co encję. [VideoOutboxSender](src/main/java/com/filipmikolajzeglen/example/VideoOutboxSender.java) przekazuje całą kopertę lokalnym odbiorcom Springa. Przy każdej próbie `message.metadata().get("correlationId")` zawiera pierwotny UUID jako tekst. Wywołanie bez klucza zapisuje SQL `NULL` i dostarcza pustą mapę. Dwie wiadomości o tej samej korelacji nadal tworzą dwa wpisy dziennika, ponieważ Inbox rozpoznaje duplikaty po odbiorcy i identyfikatorze wiadomości.
 
-Dla bazy z poprzedniej wersji wykonaj wcześniej [outbox-add-metadata.sql](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/src/main/resources/fmz/outbox-add-metadata.sql).
+Jeśli tabela FMZ Outbox nie ma jeszcze kolumny metadanych, zastosuj [outbox-add-metadata.sql](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/src/main/resources/fmz/outbox-add-metadata.sql).
 
 ## Transactional Inbox
 
@@ -252,30 +270,30 @@ Odbiorca jawnie wybiera korelację i przyczynę dla dostaw lokalnych oraz Kafki.
 @Bean
 InboxContext inboxContext()
 {
-   return InboxContext.of(ExampleEntityContext.CORRELATION_ID, InboxContext.CAUSATION_ID);
+   return InboxContext.of(VideoContext.CORRELATION_ID, InboxContext.CAUSATION_ID);
 }
 ```
 
-[ExampleEntityLogCreationCommandExecutor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityLogCreationCommandExecutor.java) odczytuje `ExecutionContextProvider.current()` w transakcji odbiorcy. [example-creation-log.sql](src/main/resources/example-creation-log.sql) dodaje trzy opcjonalne kolumny UUID również do istniejącej tabeli przykładu. `message_id` pochodzi z koperty. Brakujące `correlation_id` i `causation_id` pozostają puste. Ponowna dostawa nie tworzy drugiego wpisu. Treść `example-entity.created.v1` nadal jest liczbą.
+[VideoLogCreationCommandExecutor](src/main/java/com/filipmikolajzeglen/example/VideoLogCreationCommandExecutor.java) odczytuje `ExecutionContextProvider.current()` w transakcji odbiorcy. [video-creation-log.sql](src/main/resources/video-creation-log.sql) tworzy tabelę historii z obowiązkowym identyfikatorem wiadomości i dwoma opcjonalnymi identyfikatorami. `message_id` pochodzi z koperty. Brakujące `correlation_id` i `causation_id` pozostają puste. Ponowna dostawa nie tworzy drugiego wpisu. Treść `video.created.v1` nadal jest liczbą.
 
-[ExampleEntityUsage](src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java) pokazuje też konsumenta Kafki. Domyślnie aplikacja używa lokalnego transportu Springa. Klient Kafki jest zależnością testową, więc przykład nie wymaga brokera.
+[VideoUsage](src/test/java/com/filipmikolajzeglen/example/VideoUsage.java) pokazuje też konsumenta Kafki. Domyślnie aplikacja używa lokalnego transportu Springa. Klient Kafki jest zależnością testową, więc przykład nie wymaga brokera.
 
 ```java
 InboxResult receiveFromKafka(ConsumerRecord<String, String> record)
 {
-   return dispatcher.execute(KafkaInbox.receive(ExampleEntityEventSubscriber.SUBSCRIBER, record));
+   return dispatcher.execute(KafkaInbox.receive(VideoEventSubscriber.SUBSCRIBER, record));
 }
 ```
 
 Wspólny identyfikator odbiorcy sprawia, że lokalne powtórzenie wiadomości z Kafki jest duplikatem. Offset zatwierdź dopiero po zatwierdzeniu transakcji odbiorcy. Dla wiadomości publikowanych podczas tej dostawy `withCausationId()` wpisuje UUID bieżącej koperty jako bezpośrednią przyczynę. [Test integracyjny Kafki](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/src/test/groovy/com/filipmikolajzeglen/cqrs/persistence/kafka/KafkaDeliverySpec.groovy) pokazuje działanie prawdziwego brokera i trzech powiązanych wiadomości.
 
-[ExampleConfiguration](src/main/java/com/filipmikolajzeglen/example/ExampleConfiguration.java) rejestruje subskrypcję. [ExampleEntityEventSubscriber](src/main/java/com/filipmikolajzeglen/example/ExampleEntityEventSubscriber.java) przekazuje każdą dostawę do dispatchera.
+[VideoConfiguration](src/main/java/com/filipmikolajzeglen/example/VideoConfiguration.java) rejestruje subskrypcję. [VideoEventSubscriber](src/main/java/com/filipmikolajzeglen/example/VideoEventSubscriber.java) przekazuje każdą dostawę do dispatchera.
 
 ```java
 @Bean
-EventSubscription<ExampleEntityCreatedEvent> exampleEntityCreatedSubscription() {
-   return EventSubscription.of(ExampleEntityEventSubscriber.SUBSCRIBER, ExampleEntityCreatedEvent.class,
-         event -> new ExampleEntityLogCreationCommand(event.id()));
+EventSubscription<VideoCreatedEvent> videoCreatedSubscription() {
+   return EventSubscription.of(VideoEventSubscriber.SUBSCRIBER, VideoCreatedEvent.class,
+         event -> new VideoLogCreationCommand(event.id()));
 }
 ```
 
@@ -283,18 +301,18 @@ EventSubscription<ExampleEntityCreatedEvent> exampleEntityCreatedSubscription() 
 dispatcher.execute(EventReceiveCommand.of(SUBSCRIBER, message));
 ```
 
-`example-creation-log` identyfikuje logicznego odbiorcę. W nowej transakcji odbiorcy Inbox zapisuje parę `(subscriber_id, message_id)`, a [executor komendy](src/main/java/com/filipmikolajzeglen/example/ExampleEntityLogCreationCommandExecutor.java) dodaje wpis do [example_creation_log](src/main/resources/example-creation-log.sql). Celowo nie ma tu ograniczenia unikalności na tabeli dziennika. Powtórny zapis blokuje Inbox. Wycofanie transakcji usuwa oba wpisy.
+`video-creation-log` identyfikuje logicznego odbiorcę. W nowej transakcji odbiorcy Inbox zapisuje parę `(subscriber_id, message_id)`, a [executor komendy](src/main/java/com/filipmikolajzeglen/example/VideoLogCreationCommandExecutor.java) dodaje wpis do [video_creation_log](src/main/resources/video-creation-log.sql). Celowo nie ma tu ograniczenia unikalności na tabeli dziennika. Powtórny zapis blokuje Inbox. Wycofanie transakcji usuwa oba wpisy.
 
 [fmz-example.properties](src/main/resources/fmz-example.properties) włącza wysyłkę i inicjalizuje obie tabele FMZ oraz dziennik. Przy wdrożeniu użyj migracji. Dostawę potwierdź dopiero po zatwierdzeniu transakcji odbiorcy. Dla Kafki zastąp lokalny transport przez [KafkaOutboxSender i KafkaInbox](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/README.pl.md#kafka). Kontrakt, subskrypcja i komenda pozostają takie same.
 
 - [OutboxDeliverySpec](src/test/groovy/com/filipmikolajzeglen/example/OutboxDeliverySpec.groovy) symuluje utratę dwóch potwierdzeń i restart aplikacji. Wszystkie trzy dostawy mają ten sam identyfikator korelacji i ten sam identyfikator wiadomości. W bazie są jedna encja, jeden wpis odbioru i jeden wpis dziennika.
-- [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) sprawdza uszkodzoną wiadomość, udane ponowienie, wycofanie transakcji zewnętrznej, widoczność zmian z innego połączenia i awarię dostarczenia.
+- [VideoSpec](src/test/groovy/com/filipmikolajzeglen/example/VideoSpec.groovy) sprawdza uszkodzoną wiadomość, udane ponowienie, wycofanie transakcji zewnętrznej, widoczność zmian z innego połączenia i awarię dostarczenia.
 
 ## Kontrola transakcji w przykładzie
 
 W [fmz-example.properties](src/main/resources/fmz-example.properties) ustawiliśmy `fmz.cqrs.jpa.require-transactions=true`. Przy starcie FMZ sprawdza, czy `EntityManager` dołącza do transakcji komendy. Kontrola nie zapisuje encji.
 
-W `ExampleEntitySpec` podczas mapowania wyniku `ExampleEntityQueryDTO` próbujemy uruchomić `ExampleEntityUpdateCommandDTO`. Wstrzyknięty dispatcher zgłasza `CommandInQueryException`. Do PostgreSQL trafia tylko zapytanie odczytujące dane, a opis pozostaje bez zmian. Ta zasada synchronicznych wywołań obowiązuje także wtedy, gdy zapytanie wywołała komenda. Komenda może wznowić zapis po powrocie z `perform`.
+W `VideoSpec` podczas mapowania wyniku `VideoQueryDTO` próbujemy uruchomić `VideoUpdateCommandDTO`. Wstrzyknięty dispatcher zgłasza `CommandInQueryException`. Do PostgreSQL trafia tylko zapytanie odczytujące dane, a opis pozostaje bez zmian. Ta zasada synchronicznych wywołań obowiązuje także wtedy, gdy zapytanie wywołała komenda. Komenda może wznowić zapis po powrocie z `perform`.
 
 ## Uruchomienie
 
@@ -312,7 +330,7 @@ mvn clean test
 
 ## Dostęp partnerów przez REST i gRPC
 
-Pobierz [prezentację HTML po polsku](docs/fmz-cqrs.html) i otwórz plik lokalnie. Profil Spring `client-api` włącza `ExampleClientConfiguration` i `ExampleEntityApi`. Serwery Spring MVC i gRPC Java udostępniają te same trzy operacje i korzystają ze wspólnej polityki dostępu.
+Pobierz [prezentację HTML po polsku](docs/fmz-cqrs.html) i otwórz plik lokalnie. Profil Spring `client-api` włącza `VideoClientConfiguration` i `VideoApi`. Serwery Spring MVC i gRPC Java udostępniają te same trzy operacje i korzystają ze wspólnej polityki dostępu.
 
 ```properties
 spring.profiles.active=client-api
@@ -324,25 +342,25 @@ Skonfiguruj sekrety zgodnie z [FMZ Security Vault](https://github.com/filipmikol
 
 | Klient | REST | gRPC | Reguła |
 |---|---|---|---|
-| `partner-a` | `POST /entities` | — | `operations` + `rest` |
+| `partner-a` | `POST /videos` | — | `operations` + `rest` |
 | `partner-b` | — | `Find`, `Update` | `groups` + `grpc` |
-| `editor` | `GET /entities`, `PATCH /entities/{id}` | `Find`, `Update` | `commands`, `queries` |
-| `reader` | `GET /entities` | — | `rest` |
+| `editor` | `GET /videos`, `PATCH /videos/{id}` | `Find`, `Update` | `commands`, `queries` |
+| `reader` | `GET /videos` | — | `rest` |
 
 ```java
-var dto = ExampleEntityQueryDTO.builder()
-      .withColumns(Input.of(List.of(ExampleEntityColumn.LABEL, ExampleEntityColumn.MINUTES)))
+var dto = VideoQueryDTO.builder()
+      .withColumns(Input.of(List.of(VideoColumn.TITLE, VideoColumn.DURATION)))
       .build();
 var result = api.findGrpc("partner-b", authorization, dto);
 ```
 
-`authorization` zawiera pełny nagłówek Bearer. Adapter używa stałej `/example.v1.Entities/Find`. Zmiana na `findRest` dla tego samego klienta spowoduje odmowę. Samo prawo do wyszukiwania nie ogranicza własności rekordów. Zastosuj odpowiednie warunki domenowe przed stronicowaniem.
+`authorization` zawiera pełny nagłówek Bearer. Adapter używa stałej `/video.v1.Videos/Find`. Zmiana na `findRest` dla tego samego klienta spowoduje odmowę. Samo prawo do wyszukiwania nie ogranicza własności rekordów. Zastosuj odpowiednie warunki domenowe przed stronicowaniem.
 
-`ExampleClientSpec` uruchamia PostgreSQL, wczytuje ten sam YAML z testowym źródłem sekretów i sprawdza skutki w bazie oraz w Outboxie. `PublicApiSpec` kompiluje publiczne DTO bez klas implementacji. `mvn test` w tym projekcie nie wymaga działającego Vaulta.
+`VideoClientSpec` uruchamia PostgreSQL, wczytuje ten sam YAML z testowym źródłem sekretów i sprawdza skutki w bazie oraz w Outboxie. `PublicApiSpec` kompiluje publiczne DTO bez klas implementacji. `mvn test` w tym projekcie nie wymaga działającego Vaulta.
 
 ### Uruchomienie obu serwerów
 
-`ExampleApplication` włącza profil `client-api`. Spring MVC na `127.0.0.1:8080` i gRPC Java na `127.0.0.1:9090` współdzielą dispatcher, bazę i politykę. Poniższe polecenia PowerShell 7 uruchom w katalogu projektu. Wymagają Javy 21, Mavena, Dockera, lokalnych bibliotek FMZ i osobnej sesji terminala na czas próby. Maven generuje klienta i serwer z [entities.proto](src/main/proto/entities.proto).
+`VideoApplication` włącza profil `client-api`. Spring MVC na `127.0.0.1:8080` i gRPC Java na `127.0.0.1:9090` współdzielą dispatcher, bazę i politykę. Poniższe polecenia PowerShell 7 uruchom w katalogu projektu. Wymagają Javy 21, Mavena, Dockera, lokalnych bibliotek FMZ i osobnej sesji terminala na czas próby. Maven generuje klienta i serwer z [videos.proto](src/main/proto/videos.proto).
 
 Tylko do lokalnej próby użyj dodatkowego profilu `local-secrets`. Poniższy skrypt generuje odrębne tokeny w pamięci, uruchamia tymczasową bazę i pozostawia konsolę dostępną do wykonania żądań. Nie używaj prawdziwych tokenów. Serwery korzystają z lokalnych połączeń bez TLS. W środowisku zewnętrznym zabezpiecz transport TLS, użyj Vaulta i skonfiguruj migracje schematu.
 
@@ -371,30 +389,30 @@ $jar = (Get-ChildItem target/*-server.jar).FullName
 $app = Start-Process java -ArgumentList ('-jar "' + $jar + '"') -PassThru -NoNewWindow
 ```
 
-Poczekaj na komunikat `Started ExampleApplication`. Używaj tej samej sesji. `create` służy wyłącznie powyższej jednorazowej bazie. Aby użyć Vaulta w nowej sesji, pomiń `local-secrets`, ustaw `FMZ_SECURITY_VAULT_PROXY`, `FMZ_SECURITY_CLIENTS` oraz dane połączenia z bazą. Serwis sprawdza aktualny plik po starcie i odświeża go co 30 sekund po zakończeniu poprzedniego odczytu. Zmiana zmiennej środowiskowej trybu lokalnego wymaga ponownego uruchomienia procesu.
+Poczekaj na komunikat `Started VideoApplication`. Używaj tej samej sesji. `create` służy wyłącznie powyższej jednorazowej bazie. Aby użyć Vaulta w nowej sesji, pomiń `local-secrets`, ustaw `FMZ_SECURITY_VAULT_PROXY`, `FMZ_SECURITY_CLIENTS` oraz dane połączenia z bazą. Serwis sprawdza aktualny plik po starcie i odświeża go co 30 sekund po zakończeniu poprzedniego odczytu. Zmiana zmiennej środowiskowej trybu lokalnego wymaga ponownego uruchomienia procesu.
 
 ### Żądania HTTP i gRPC
 
 ```powershell
-$base = 'http://127.0.0.1:8080/entities'
+$base = 'http://127.0.0.1:8080/videos'
 $writer = @{'X-Client-Id'='partner-a'; Authorization="Bearer $env:FMZ_DEMO_PARTNER_A"}
 $reader = @{'X-Client-Id'='reader'; Authorization="Bearer $env:FMZ_DEMO_READER"}
 $editor = @{'X-Client-Id'='editor'; Authorization="Bearer $env:FMZ_DEMO_EDITOR"}
-$row = Invoke-RestMethod $base -Method Post -Headers $writer -ContentType 'application/json' -Body '{"label":"Demo","minutes":15}'
-Invoke-RestMethod "${base}?active=true&columns=LABEL,MINUTES" -Headers $reader
+$row = Invoke-RestMethod $base -Method Post -Headers $writer -ContentType 'application/json' -Body '{"title":"Domowa pizza","duration":12}'
+Invoke-RestMethod "${base}?active=true&columns=TITLE,DURATION" -Headers $reader
 Invoke-RestMethod "$base/$($row.id)" -Method Patch -Headers $editor -ContentType 'application/json' -Body '{"description":{"value":"Hello"}}'
 (Invoke-WebRequest $base -Headers $writer -SkipHttpErrorCheck).StatusCode  # 403
 ```
 
-W `PATCH /entities/{id}` pole `id` w treści jest opcjonalne i musi być zgodne ze ścieżką. Aby wyczyścić opis, wyślij `{"description":{"value":null}}`. `GET /entities` przyjmuje również `id` oraz `minutes`. W żądaniach gRPC pola `optional` rozróżniają brak wartości i `false`, a `clearDescription: {}` usuwa opis.
+W `PATCH /videos/{id}` pole `id` w treści jest opcjonalne i musi być zgodne ze ścieżką. Aby wyczyścić opis, wyślij `{"description":{"value":null}}`. `GET /videos` przyjmuje również `id` oraz `duration`. W żądaniach gRPC pola `optional` rozróżniają brak wartości i `false`, a `clearDescription: {}` usuwa opis.
 
 Do wywołania gRPC z terminala użyj [grpcurl](https://github.com/fullstorydev/grpcurl). Opcja `-expand-headers` pobiera token z otoczenia procesu. Polecenia korzystają z lokalnego kontraktu Protobuf.
 
 ```powershell
-$rpc = @('-plaintext','-import-path','src/main/proto','-proto','entities.proto','-expand-headers',
+$rpc = @('-plaintext','-import-path','src/main/proto','-proto','videos.proto','-expand-headers',
          '-H','x-client-id: partner-b','-H','authorization: Bearer ${FMZ_DEMO_PARTNER_B}')
-grpcurl @rpc -d '{"active":true,"columns":["LABEL","MINUTES"]}' 127.0.0.1:9090 example.v1.Entities/Find
-grpcurl @rpc -d '{"label":"Denied","minutes":15}' 127.0.0.1:9090 example.v1.Entities/Create
+grpcurl @rpc -d '{"active":true,"columns":["TITLE","DURATION"]}' 127.0.0.1:9090 video.v1.Videos/Find
+grpcurl @rpc -d '{"title":"Denied","duration":15}' 127.0.0.1:9090 video.v1.Videos/Create
 ```
 
 Pierwsze wywołanie zwraca projekcję, drugie kończy się `PERMISSION_DENIED`. W konfiguracji przykładowej żaden klient nie ma prawa do `Create` przez gRPC. Test zmienia kopię pliku, sprawdza udany zapis i wycofuje stary token.

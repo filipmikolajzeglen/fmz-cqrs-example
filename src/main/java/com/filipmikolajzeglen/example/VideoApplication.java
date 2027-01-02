@@ -1,0 +1,14 @@
+package com.filipmikolajzeglen.example;
+
+import org.springframework.boot.builder.SpringApplicationBuilder;
+
+/** Run the two transports in a single application context. */
+public final class VideoApplication
+{
+   private VideoApplication() {}
+
+   public static void main(String[] args)
+   {
+      new SpringApplicationBuilder(VideoConfiguration.class).profiles("client-api").run(args);
+   }
+}

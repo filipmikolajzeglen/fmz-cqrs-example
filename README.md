@@ -1,8 +1,26 @@
-# FMZ ExampleEntity
+# Video catalog with FMZ CQRS
 
 **English** · [Polski](README.pl.md)
 
-One entity, two public commands, one query and a local event subscriber. [ExampleEntityUsage.java](src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java) contains the Java calls. [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) runs them against PostgreSQL and checks the SQL.
+An author adds a 12-minute video titled “Domowa pizza”. A viewer opens the list of active videos. The [Polish HTML slides](docs/fmz-cqrs.html) follow these operations and animate event delivery. Download the file and open it in a browser. Use the arrow keys to navigate and press `T` for the table of contents.
+
+[Video](src/main/java/com/filipmikolajzeglen/example/Video.java) holds metadata. The video file lives outside the catalog. The `duration` field uses whole minutes. [VideoUsage](src/test/java/com/filipmikolajzeglen/example/VideoUsage.java) shows how to create, edit and read a video. [VideoSpec](src/test/groovy/com/filipmikolajzeglen/example/VideoSpec.groovy) verifies these operations on PostgreSQL.
+
+**Breaking change to the sample contract.** Use a fresh demo database. The new names are `/videos`, `video.v1.Videos`, `title`, `duration` and `video.created.v1`. Update clients, permissions and generated classes from [videos.proto](src/main/proto/videos.proto). The sample does not migrate previous records or pending events. The `active=true` filter selects a list view. A grant to call the search method by itself does not restrict the client to active videos.
+
+## Spring Data JPA and FMZ on the same data
+
+With JDK 21, Maven, the FMZ dependencies installed locally and Docker running, run `mvn test -Dtest=VideoCatalogComparisonTest`. The [comparison test](src/test/java/com/filipmikolajzeglen/springdata/VideoCatalogComparisonTest.java) runs both variants on the same PostgreSQL instance in separate tables. It creates “Domowa pizza”, “Apetyt” and “Próba”, then hides “Próba”.
+
+| Operation | Spring Data JPA | FMZ |
+| --- | --- | --- |
+| Save the video and message | [VideoService](src/test/java/com/filipmikolajzeglen/springdata/VideoService.java) calls `save` twice in one transaction | [VideoCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/VideoCreateCommandExecutor.java) saves the video and publishes a `VideoCreatedEvent` |
+| List active videos | [VideoRepository](src/test/java/com/filipmikolajzeglen/springdata/VideoRepository.java) returns `VideoSummary` records | [VideoQuery](src/main/java/com/filipmikolajzeglen/example/VideoQuery.java) takes filters and columns, and `all()` returns the list |
+| Count | `countByActiveTrue()` | The same query object with `count()` |
+
+In both cases the test verifies that the list selects only `title` and `duration`, returns “Apetyt” (5 min) before “Domowa pizza” (12 min), counts two videos and rolls back a video if the message insert fails. It compares behavior without measuring performance.
+
+The Spring Data JPA service and repositories use no FMZ imports. They live in test sources outside application scanning. The comparison covers writes through durable enqueue. [OutboxDeliverySpec](src/test/groovy/com/filipmikolajzeglen/example/OutboxDeliverySpec.groovy) separately exercises FMZ delivery retries and duplicate handling.
 
 ## Arguments
 
@@ -14,121 +32,121 @@ One entity, two public commands, one query and a local event subscriber. [Exampl
 | `Input<String> description` on update | `Input.omitted()` keeps the description | `Input.of("Text")` changes it and `Input.of(null)` clears it |
 | `Input<Boolean> active` in a query | No filter | `Input.of(false)` selects inactive records |
 
-Updates require an ID. An explicit null cannot replace `label`, `minutes` or `active` on writes. Use `ResultStrategy.optional()` for a result with zero or one element. It returns `Optional`.
+Updates require an ID. An explicit null cannot replace `title`, `duration` or `active` on writes. Use `ResultStrategy.optional()` for a result with zero or one element. It returns `Optional`.
 
 ## Domain values and validation
 
 | Field | Java DTO | Model and storage |
 | --- | --- | --- |
-| `id` | `ExampleEntityId` | JPA generates a `Long`. The query unwraps the ID for filtering. The result assembler wraps the retrieved value. |
-| `label` | `String` | [ExampleLabel](src/main/java/com/filipmikolajzeglen/example/ExampleLabel.java) rejects blank input and strips surrounding whitespace. Its converter stores text. |
-| `minutes` | `ExampleMinutes` | [ExampleMinutes](src/main/java/com/filipmikolajzeglen/example/ExampleMinutes.java) requires a positive `int`. [ExampleMinutesConverter](src/main/java/com/filipmikolajzeglen/example/ExampleMinutesConverter.java) stores an integer and uses the same constructor on read. |
+| `id` | `VideoId` | JPA generates a `Long`. The `VideoId` constructor requires a positive value. The query unwraps the ID for filtering. The result assembler wraps the retrieved value. |
+| `title` | `String` | [VideoTitle](src/main/java/com/filipmikolajzeglen/example/VideoTitle.java) rejects blank input and strips surrounding whitespace. Its converter stores text. |
+| `duration` | `VideoDuration` | [VideoDuration](src/main/java/com/filipmikolajzeglen/example/VideoDuration.java) requires a positive `int`. [VideoDurationConverter](src/main/java/com/filipmikolajzeglen/example/VideoDurationConverter.java) stores an integer and uses the same constructor on read. |
 
-In Java use `new ExampleMinutes(15)` and `new ExampleEntityId(1L)`. Both remain numbers in JSON. The update assembler uses `Assembler.input` to convert `Input<String>` into `Input<ExampleLabel>` and passes `Input<ExampleMinutes>` through.
+In Java use `new VideoDuration(15)` and `new VideoId(1L)`. Both remain numbers in JSON. The update assembler uses `Assembler.input` to convert `Input<String>` into `Input<VideoTitle>` and passes `Input<VideoDuration>` through.
 
-With a `jakarta.validation.Validator` bean, `@EnableCqrs` validates each dispatched operation, including the DTO before assembly and the internal operation before execution. `Input<@NotNull ExampleMinutes>` accepts omission. Explicit null raises `ConstraintViolationException`. `ValidationErrors.from(exception)` returns errors with `path`, `code` and `message`. For a VO constructor, `InvalidValueException.at("minutes")` returns the same structure with a code such as `minutes.positive`.
+With a `jakarta.validation.Validator` bean, `@EnableCqrs` validates each dispatched operation, including the DTO before assembly and the internal operation before execution. `Input<@NotNull VideoDuration>` accepts omission. Explicit null raises `ConstraintViolationException`. `ValidationErrors.from(exception)` returns errors with `path`, `code` and `message`. For a VO constructor, `InvalidValueException.at("duration")` returns the same structure with a code such as `duration.positive`.
 
 Tests let Hibernate create the schema. For an existing database validate stored data and migrate `NOT NULL` and `CHECK` constraints. SQL `trim` covers ordinary spaces, whereas Java `isBlank` recognizes additional whitespace.
 
 ## Full entity or selected columns
 
 ```java
-var full = ExampleEntityQuery.builder()
+var full = VideoQuery.builder()
       .withActive(Input.of(true))
       .build();
 
-var partial = ExampleEntityQuery.builder()
+var partial = VideoQuery.builder()
       .withActive(Input.of(true))
-      .withColumns(Input.of(List.of(ExampleEntity::getLabel, ExampleEntity::getMinutes)))
+      .withColumns(Input.of(List.of(Video::getTitle, Video::getDuration)))
       .build();
 
-var entities = dispatcher.perform(full, ResultStrategy.all());
+var videos = dispatcher.perform(full, ResultStrategy.all());
 var rows = dispatcher.perform(partial, ResultStrategy.all());
 ```
 
-[ExampleEntityQuery](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQuery.java) holds `id`, `active`, `minutes` and `columns`. It copies the selected columns in the constructor. `Input<Collection<Getter<ExampleEntity, ?>>>` allows references to attributes of different types.
+[VideoQuery](src/main/java/com/filipmikolajzeglen/example/VideoQuery.java) holds `id`, `active`, `duration` and `columns`. It copies the selected columns in the constructor. `Input<Collection<Getter<Video, ?>>>` allows references to attributes of different types.
 
 ```java
-var query = DatabaseQuery.builder(ExampleEntity.class)
+var query = DatabaseQuery.builder(Video.class)
       .optionally().columns(columns)
-      .property(ExampleEntity::getId).optionally().equalTo(id.map(ExampleEntityId::value))
-      .property(ExampleEntity::getMinutes).optionally().equalTo(minutes)
-      .property(ExampleEntity::getActive).optionally().equalTo(active)
-      .orderBy(ExampleEntity::getLabel, Order.Direction.ASC)
+      .property(Video::getId).optionally().equalTo(id.map(VideoId::value))
+      .property(Video::getDuration).optionally().equalTo(duration)
+      .property(Video::getActive).optionally().equalTo(active)
+      .orderBy(Video::getTitle, Order.Direction.ASC)
       .build();
 
 return context.perform(query, resultStrategy);
 ```
 
-Omitting `withColumns` or passing `Input.of(List.of())` loads the full entity. Selecting label and minutes with `all()` fetches just these columns. Other fields remain null. Duplicate properties fail before SQL. Use `select` for a fixed, nonempty selection. `optionally().columns(columns)` preserves an existing selection on omission or an empty list. Clear it with `selectAll()`. `Input.of(null)` is invalid for columns. For `equalTo` it means SQL `IS NULL`. Partial entities are read-only. Filters and sorting may reference unselected properties.
+Omitting `withColumns` or passing `Input.of(List.of())` loads the full entity. Selecting title and duration with `all()` fetches just these columns. Other fields remain null. Duplicate properties fail before SQL. Use `select` for a fixed, nonempty selection. `optionally().columns(columns)` preserves an existing selection on omission or an empty list. Clear it with `selectAll()`. `Input.of(null)` is invalid for columns. For `equalTo` it means SQL `IS NULL`. Partial videos are read-only. Filters and sorting may reference unselected properties.
 
 ## Bidirectional cursor pagination
 
 ```java
-var query = ExampleEntityQueryDTO.builder()
+var query = VideoQueryDTO.builder()
       .withActive(Input.of(true))
-      .withColumns(Input.of(List.of(ExampleEntityColumn.LABEL)))
+      .withColumns(Input.of(List.of(VideoColumn.TITLE)))
       .build();
 
 var first = dispatcher.perform(query,
-      ResultStrategy.<ExampleEntityDTO>cursor(20).orderedByDesc("minutes"));
+      ResultStrategy.<VideoDTO>cursor(20).orderedByDesc("duration"));
 
 if (first.hasNext()) {
     var next = dispatcher.perform(query,
-          ResultStrategy.<ExampleEntityDTO>cursor(20, first.getNextCursor())
-                .orderedByDesc("minutes"));
+          ResultStrategy.<VideoDTO>cursor(20, first.getNextCursor())
+                .orderedByDesc("duration"));
     if (next.hasPrevious()) {
         var back = dispatcher.perform(query,
-              ResultStrategy.<ExampleEntityDTO>cursor(20, next.getPreviousCursor())
-                    .orderedByDesc("minutes"));
+              ResultStrategy.<VideoDTO>cursor(20, next.getPreviousCursor())
+                    .orderedByDesc("duration"));
     }
 }
 ```
 
-Each call runs one SQL statement. The database orders by minutes descending, then label and ID ascending. SQL reads `label`, `minutes` and `id`, while the public DTO exposes only the requested label. The assembler sees at most 20 visible rows. An extra row detects further results. The next token comes from the last visible row and the previous token from the first. Call `cursor(limit, token)` in either direction. A backward read reverses comparisons and database order, then restores display order before assembly.
+Each call runs one SQL statement. The database orders by duration descending, then title and ID ascending. SQL reads `title`, `duration` and `id`, while the public DTO exposes only the requested title. The assembler sees at most 20 visible rows. An extra row detects further results. The next token comes from the last visible row and the previous token from the first. Call `cursor(limit, token)` in either direction. A backward read reverses comparisons and database order, then restores display order before assembly.
 
-Check `hasPrevious()` and `hasNext()`. The first page has no previous cursor, the last has no next cursor, and an empty result has neither. A continuation uses `EXISTS` in the same statement to check the opposite side under the current filters. The `activeLabels` example traverses three pages and returns to the first.
+Check `hasPrevious()` and `hasNext()`. The first page has no previous cursor, the last has no next cursor, and an empty result has neither. A continuation uses `EXISTS` in the same statement to check the opposite side under the current filters. The `activeTitles` example traverses three pages and returns to the first.
 
 Use `cursor` for sequential access, `paged` for page numbers and totals, and `sliced` for offsets without a total count. Keep the same filters and order across requests. Changes to ordering values can move records between pages. The unsigned Base64 token contains readable sort keys, including unselected fields. Reapply access restrictions on each call and protect sensitive keys at the API boundary.
 
 ## DTOs and assemblers
 
 ```java
-var created = dispatcher.execute(ExampleEntityCreateCommandDTO.builder()
-      .withLabel("A").withMinutes(new ExampleMinutes(15)).build());
+var created = dispatcher.execute(VideoCreateCommandDTO.builder()
+      .withTitle("Domowa pizza").withDuration(new VideoDuration(12)).build());
 
-var updated = dispatcher.execute(ExampleEntityUpdateCommandDTO.builder()
+var updated = dispatcher.execute(VideoUpdateCommandDTO.builder()
       .withId(created.getId())
-      .withMinutes(Input.of(new ExampleMinutes(30)))
+      .withDuration(Input.of(new VideoDuration(30)))
       .withActive(Input.of(false))
       .withDescription(Input.of("Opis"))
       .build());
 
-var query = ExampleEntityQueryDTO.builder()
+var query = VideoQueryDTO.builder()
       .withActive(Input.of(false))
-      .withMinutes(Input.of(new ExampleMinutes(30)))
-      .withColumns(Input.of(List.of(ExampleEntityColumn.LABEL, ExampleEntityColumn.MINUTES)))
+      .withDuration(Input.of(new VideoDuration(30)))
+      .withColumns(Input.of(List.of(VideoColumn.TITLE, VideoColumn.DURATION)))
       .build();
 
 var rows = dispatcher.perform(query, ResultStrategy.all());
 ```
 
-[ExampleEntityQueryAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQueryAssembler.java) translates public column names to entity getters. [ExampleEntityDTOAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityDTOAssembler.java) uses `StandardMapper` for the query and both commands. The DTO uses nullable `Boolean` and `ExampleMinutes`. Omitted fields and SQL NULL both appear as null.
+[VideoQueryAssembler](src/main/java/com/filipmikolajzeglen/example/VideoQueryAssembler.java) translates public column names to entity getters. [VideoDTOAssembler](src/main/java/com/filipmikolajzeglen/example/VideoDTOAssembler.java) uses `StandardMapper` for the query and both commands. The DTO uses nullable `Boolean` and `VideoDuration`. Omitted fields and SQL NULL both appear as null.
 
 | Internal operation | Input assembler | Behaviour |
 | --- | --- | --- |
-| [ExampleEntityCreateCommand](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommand.java) | [ExampleEntityCreateCommandAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandAssembler.java) | Persists the new entity with `DatabaseCommand.create`. |
-| [ExampleEntityUpdateCommand](src/main/java/com/filipmikolajzeglen/example/ExampleEntityUpdateCommand.java) | [ExampleEntityUpdateCommandAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityUpdateCommandAssembler.java) | Loads the full entity by ID and calls `update`. JPA writes changes at transaction commit. |
-| [ExampleEntityQuery](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQuery.java) | [ExampleEntityQueryAssembler](src/main/java/com/filipmikolajzeglen/example/ExampleEntityQueryAssembler.java) | Passes selected columns and optional filters to `DatabaseQuery`. |
+| [VideoCreateCommand](src/main/java/com/filipmikolajzeglen/example/VideoCreateCommand.java) | [VideoCreateCommandAssembler](src/main/java/com/filipmikolajzeglen/example/VideoCreateCommandAssembler.java) | Persists the new entity with `DatabaseCommand.create`. |
+| [VideoUpdateCommand](src/main/java/com/filipmikolajzeglen/example/VideoUpdateCommand.java) | [VideoUpdateCommandAssembler](src/main/java/com/filipmikolajzeglen/example/VideoUpdateCommandAssembler.java) | Loads the full entity by ID and calls `update`. JPA writes changes at transaction commit. |
+| [VideoQuery](src/main/java/com/filipmikolajzeglen/example/VideoQuery.java) | [VideoQueryAssembler](src/main/java/com/filipmikolajzeglen/example/VideoQueryAssembler.java) | Passes selected columns and optional filters to `DatabaseQuery`. |
 
-[ExampleEntity](src/main/java/com/filipmikolajzeglen/example/ExampleEntity.java) requires domain values on creation and preserves omitted fields on update. `@Version` protects concurrent writes. Spring registers assemblers using `@Component` and `@EnableCqrs`. The create executor and autonomous update command implement `execute`. The query implements `perform`.
+[Video](src/main/java/com/filipmikolajzeglen/example/Video.java) requires domain values on creation and preserves omitted fields on update. `@Version` protects concurrent writes. Spring registers assemblers using `@Component` and `@EnableCqrs`. The create executor and autonomous update command implement `execute`. The query implements `perform`.
 
 ## Partial update JSON
 
-`@EnableCqrs` supplies the Jackson module. [ExampleConfiguration](src/main/java/com/filipmikolajzeglen/example/ExampleConfiguration.java) registers two `ScalarCodec` beans for IDs and minutes. `30` is valid. `30.0`, `30.5`, `"30"` and overflow fail before SQL. The first command preserves the description.
+`@EnableCqrs` supplies the Jackson module. [VideoConfiguration](src/main/java/com/filipmikolajzeglen/example/VideoConfiguration.java) registers two `ScalarCodec` beans for IDs and duration. `30` is valid. `30.0`, `30.5`, `"30"` and overflow fail before SQL. The first command preserves the description.
 
 ```json
-{"id":1,"minutes":{"value":30}}
+{"id":1,"duration":{"value":30}}
 ```
 
 The second command clears just the description.
@@ -141,42 +159,42 @@ The second command clears just the description.
 
 ## Where does the transaction end?
 
-Two tests in [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) use the same [failing assembler](src/test/java/com/filipmikolajzeglen/example/MappingFailureCommandAssembler.java) after PostgreSQL generates an ID. A public command dispatched through `CommandAssembler` still has an active transaction. The exception rolls the insert back. For a standalone `CommandAdapter` without an outer transaction the insert has already committed. Retrying the whole command could duplicate it.
+Two tests in [VideoSpec](src/test/groovy/com/filipmikolajzeglen/example/VideoSpec.groovy) use the same [failing assembler](src/test/java/com/filipmikolajzeglen/example/MappingFailureCommandAssembler.java) after PostgreSQL generates an ID. A public command dispatched through `CommandAssembler` still has an active transaction. The exception rolls the insert back. For a standalone `CommandAdapter` without an outer transaction the insert has already committed. Retrying the whole command could duplicate it.
 
 Each call for a cursor page is a separate read unless the caller supplies a wider transaction. The cursor carries a position across calls. It does not preserve a database snapshot.
 
 ### Can the outer command save a fallback?
 
-[ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) exercises three cases on PostgreSQL.
+[VideoSpec](src/test/groovy/com/filipmikolajzeglen/example/VideoSpec.groovy) exercises three cases on PostgreSQL.
 
 1. `RecoverCommand` catches an exception thrown by the inner command’s result assembler after an insert. Its fallback insert also reaches PostgreSQL. The shared transaction is `rollback-only`, so both inserts roll back. The caller receives `CommandRollbackException` with the assembler failure as its cause.
-2. A blank label fails validation before the inner command enters its transaction interceptor. `RecoverCommand` can catch the validation error and commit the fallback.
+2. A blank title fails validation before the inner command enters its transaction interceptor. `RecoverCommand` can catch the validation error and commit the fallback.
 3. `StaleUpdateCommand` loads a row and a second connection commits a competing change. Hibernate detects the stale `@Version` during commit. The caller receives Spring’s `OptimisticLockingFailureException` and the competing change stays in the database.
 
 ## Local execution context
 
-[ExampleEntityUsage.createWithCorrelation](src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java) attaches the caller's `UUID requestId` to one dispatch. Both DTO assemblers and nested operations can read it without adding it to the command or the entity.
+[VideoUsage.createWithCorrelation](src/test/java/com/filipmikolajzeglen/example/VideoUsage.java) attaches the caller's `UUID requestId` to one dispatch. Both DTO assemblers and nested operations can read it without adding it to the command or the entity.
 
 ```java
-var execution = ExecutionContext.empty().with(ExampleEntityContext.CORRELATION_ID, requestId);
-var command = ExampleEntityCreateCommandDTO.builder()
-      .withLabel("A").withMinutes(new ExampleMinutes(15)).build();
+var execution = ExecutionContext.empty().with(VideoContext.CORRELATION_ID, requestId);
+var command = VideoCreateCommandDTO.builder()
+      .withTitle("Domowa pizza").withDuration(new VideoDuration(12)).build();
 return dispatcher.withContext(execution).execute(command);
 ```
 
-[ExampleEntityContext](src/main/java/com/filipmikolajzeglen/example/ExampleEntityContext.java) declares `CORRELATION_ID` with `ContextKey.forAfterCommit`. When the key is present, [ExampleEntityCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java) reads it from `ExecutionContextProvider.current()` in the callback and publishes a local Spring [ExampleEntityCreationReceipt](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreationReceipt.java). Rollback, including a failure in the result assembler, discards the callback and the Outbox write.
+[VideoContext](src/main/java/com/filipmikolajzeglen/example/VideoContext.java) declares `CORRELATION_ID` with `ContextKey.forAfterCommit`. When the key is present, [VideoCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/VideoCreateCommandExecutor.java) reads it from `ExecutionContextProvider.current()` in the callback and publishes a local Spring [VideoCreationReceipt](src/main/java/com/filipmikolajzeglen/example/VideoCreationReceipt.java). Rollback, including a failure in the result assembler, discards the callback and the Outbox write.
 
-The local receipt has no delivery retries. The durable `ExampleEntityCreatedEvent` keeps its v1 payload and independent message ID. The Outbox has a separate export policy.
+The local receipt has no delivery retries. The durable `VideoCreatedEvent` keeps its v1 payload and independent message ID. The Outbox has a separate export policy.
 
 ## MDC and application policies
 
-[ExampleConfiguration](src/main/java/com/filipmikolajzeglen/example/ExampleConfiguration.java) selects four log fields and defines a rule for the audit command. The rest of the dispatch API stays the same.
+[VideoConfiguration](src/main/java/com/filipmikolajzeglen/example/VideoConfiguration.java) selects four log fields and defines a rule for the audit command. The rest of the dispatch API stays the same.
 
 ```java
 @Bean
 MdcContext mdcContext()
 {
-   return MdcContext.of(ExampleEntityContext.CORRELATION_ID, InboxContext.CAUSATION_ID)
+   return MdcContext.of(VideoContext.CORRELATION_ID, InboxContext.CAUSATION_ID)
          .with(InboxContext.MESSAGE_ID, "messageId")
          .with(InboxContext.SUBSCRIBER_ID, "subscriberId");
 }
@@ -184,12 +202,12 @@ MdcContext mdcContext()
 @Bean
 ExecutionPolicy creationLogPolicy()
 {
-   return ExecutionPolicy.forOperation(ExampleEntityLogCreationCommand.class, (context, command) -> {
+   return ExecutionPolicy.forOperation(VideoLogCreationCommand.class, (context, command) -> {
       if (context.find(InboxContext.MESSAGE_ID).isEmpty()
-            || !ExampleEntityEventSubscriber.SUBSCRIBER.equals(context.find(InboxContext.SUBSCRIBER_ID).orElse(null)))
+            || !VideoEventSubscriber.SUBSCRIBER.equals(context.find(InboxContext.SUBSCRIBER_ID).orElse(null)))
       {
          throw new IllegalStateException("The creation log requires Inbox subscriber "
-               + ExampleEntityEventSubscriber.SUBSCRIBER);
+               + VideoEventSubscriber.SUBSCRIBER);
       }
    });
 }
@@ -204,37 +222,37 @@ Follow a call to `createWithCorrelation` in the test output. The Logback pattern
 | Inbox and audit command | `messageId`, `subscriberId` and any imported `correlationId` or `causationId` |
 | Return, exception or duplicate | Previous fields restored on the calling thread |
 
-`creationLogPolicy` checks for a message ID and the configured subscriber before the executor can write. A rejection propagated out of Inbox rolls back the receipt and audit transaction. [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) checks the actual log events, a direct call with forged MDC fields, a wrong subscriber and successful redelivery.
+`creationLogPolicy` checks for a message ID and the configured subscriber before the executor can write. A rejection propagated out of Inbox rolls back the receipt and audit transaction. [VideoSpec](src/test/groovy/com/filipmikolajzeglen/example/VideoSpec.groovy) checks the actual log events, a direct call with forged MDC fields, a wrong subscriber and successful redelivery.
 
 This rule checks the delivery context. A local caller can construct a snapshot. Authenticate users and authorize access in the application using a trusted service. Keep credentials and personal data out of MDC and message headers.
 
 ## Transactional outbox
 
-[ExampleEntityCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreateCommandExecutor.java) saves the row and enqueues a typed event in one transaction. The caller still uses `dispatcher.execute(createDTO)`. An assembler failure rolls back both writes.
+[VideoCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/VideoCreateCommandExecutor.java) saves the row and enqueues a typed event in one transaction. The caller still uses `dispatcher.execute(createDTO)`. An assembler failure rolls back both writes.
 
 ```java
-var entity = context.execute(DatabaseCommand.create(command.newEntity()));
-context.execute(EventPublishCommand.of(new ExampleEntityCreatedEvent(new ExampleEntityId(entity.getId()))));
-return entity;
+var video = context.execute(DatabaseCommand.create(command.newVideo()));
+context.execute(EventPublishCommand.of(new VideoCreatedEvent(new VideoId(video.getId()))));
+return video;
 ```
 
-[ExampleEntityCreatedEvent](src/main/java/com/filipmikolajzeglen/example/ExampleEntityCreatedEvent.java) keeps the original `example-entity.created.v1` topic and numeric JSON payload. The stable UUID travels in the envelope. Pending v1 messages can still be consumed. The [sender](src/main/java/com/filipmikolajzeglen/example/ExampleEntityOutboxSender.java) uses synchronous Spring events as a local transport.
+[VideoCreatedEvent](src/main/java/com/filipmikolajzeglen/example/VideoCreatedEvent.java) defines the `video.created.v1` topic and numeric JSON payload. The stable UUID travels in the envelope. The [sender](src/main/java/com/filipmikolajzeglen/example/VideoOutboxSender.java) uses synchronous Spring events as a local transport.
 
 ### Correlation after restart
 
-[ExampleConfiguration](src/main/java/com/filipmikolajzeglen/example/ExampleConfiguration.java) selects the same key used by `createWithCorrelation` for durable delivery.
+[VideoConfiguration](src/main/java/com/filipmikolajzeglen/example/VideoConfiguration.java) selects the same key used by `createWithCorrelation` for durable delivery.
 
 ```java
 @Bean
 OutboxContext outboxContext()
 {
-   return OutboxContext.of(ExampleEntityContext.CORRELATION_ID).withCausationId();
+   return OutboxContext.of(VideoContext.CORRELATION_ID).withCausationId();
 }
 ```
 
-The example writes `correlationId` to `fmz_outbox.metadata_json` in the same transaction as the entity. [ExampleEntityOutboxSender](src/main/java/com/filipmikolajzeglen/example/ExampleEntityOutboxSender.java) forwards the entire envelope to local Spring listeners. `message.metadata().get("correlationId")` contains the original UUID as text on every retry. A call without that key writes SQL `NULL` and delivers an empty map. Two messages with the same correlation ID still produce two audit entries because Inbox deduplicates by subscriber and message ID.
+The example writes `correlationId` to `fmz_outbox.metadata_json` in the same transaction as the entity. [VideoOutboxSender](src/main/java/com/filipmikolajzeglen/example/VideoOutboxSender.java) forwards the entire envelope to local Spring listeners. `message.metadata().get("correlationId")` contains the original UUID as text on every retry. A call without that key writes SQL `NULL` and delivers an empty map. Two messages with the same correlation ID still produce two audit entries because Inbox deduplicates by subscriber and message ID.
 
-For a database created by the previous version, apply [outbox-add-metadata.sql](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/src/main/resources/fmz/outbox-add-metadata.sql) first.
+For an FMZ Outbox table that predates metadata support, apply [outbox-add-metadata.sql](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/src/main/resources/fmz/outbox-add-metadata.sql) first.
 
 ## Transactional Inbox
 
@@ -244,30 +262,30 @@ The receiver explicitly imports correlation and causation for local and Kafka de
 @Bean
 InboxContext inboxContext()
 {
-   return InboxContext.of(ExampleEntityContext.CORRELATION_ID, InboxContext.CAUSATION_ID);
+   return InboxContext.of(VideoContext.CORRELATION_ID, InboxContext.CAUSATION_ID);
 }
 ```
 
-[ExampleEntityLogCreationCommandExecutor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityLogCreationCommandExecutor.java) reads `ExecutionContextProvider.current()` in the receiving transaction. [example-creation-log.sql](src/main/resources/example-creation-log.sql) adds three nullable UUID columns, including for an existing example table. `message_id` comes from the envelope. `correlation_id` and `causation_id` stay null when absent. Redelivery writes no second audit row. The original `example-entity.created.v1` payload stays numeric.
+[VideoLogCreationCommandExecutor](src/main/java/com/filipmikolajzeglen/example/VideoLogCreationCommandExecutor.java) reads `ExecutionContextProvider.current()` in the receiving transaction. [video-creation-log.sql](src/main/resources/video-creation-log.sql) creates the audit table with one required message UUID and two optional UUIDs. `message_id` comes from the envelope. `correlation_id` and `causation_id` stay null when absent. Redelivery writes no second audit row. The original `video.created.v1` payload stays numeric.
 
-[ExampleEntityUsage](src/test/java/com/filipmikolajzeglen/example/ExampleEntityUsage.java) also demonstrates a Kafka consumer. The application uses local Spring delivery by default. Kafka clients are test-scoped, so the example does not require a broker.
+[VideoUsage](src/test/java/com/filipmikolajzeglen/example/VideoUsage.java) also demonstrates a Kafka consumer. The application uses local Spring delivery by default. Kafka clients are test-scoped, so the example does not require a broker.
 
 ```java
 InboxResult receiveFromKafka(ConsumerRecord<String, String> record)
 {
-   return dispatcher.execute(KafkaInbox.receive(ExampleEntityEventSubscriber.SUBSCRIBER, record));
+   return dispatcher.execute(KafkaInbox.receive(VideoEventSubscriber.SUBSCRIBER, record));
 }
 ```
 
 The same subscriber ID makes a local replay of a Kafka message a duplicate. Commit offsets only after the receiving transaction commits. For messages published from this delivery, `withCausationId()` sets the current envelope UUID as the immediate cause. See [the Kafka integration test](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/src/test/groovy/com/filipmikolajzeglen/cqrs/persistence/kafka/KafkaDeliverySpec.groovy) for a real broker and three linked messages.
 
-[ExampleConfiguration](src/main/java/com/filipmikolajzeglen/example/ExampleConfiguration.java) registers a subscription. [ExampleEntityEventSubscriber](src/main/java/com/filipmikolajzeglen/example/ExampleEntityEventSubscriber.java) delegates every delivery to the dispatcher.
+[VideoConfiguration](src/main/java/com/filipmikolajzeglen/example/VideoConfiguration.java) registers a subscription. [VideoEventSubscriber](src/main/java/com/filipmikolajzeglen/example/VideoEventSubscriber.java) delegates every delivery to the dispatcher.
 
 ```java
 @Bean
-EventSubscription<ExampleEntityCreatedEvent> exampleEntityCreatedSubscription() {
-   return EventSubscription.of(ExampleEntityEventSubscriber.SUBSCRIBER, ExampleEntityCreatedEvent.class,
-         event -> new ExampleEntityLogCreationCommand(event.id()));
+EventSubscription<VideoCreatedEvent> videoCreatedSubscription() {
+   return EventSubscription.of(VideoEventSubscriber.SUBSCRIBER, VideoCreatedEvent.class,
+         event -> new VideoLogCreationCommand(event.id()));
 }
 ```
 
@@ -275,18 +293,18 @@ EventSubscription<ExampleEntityCreatedEvent> exampleEntityCreatedSubscription() 
 dispatcher.execute(EventReceiveCommand.of(SUBSCRIBER, message));
 ```
 
-`example-creation-log` identifies the logical subscriber. Inside a new receiver transaction the Inbox inserts `(subscriber_id, message_id)` and the [command executor](src/main/java/com/filipmikolajzeglen/example/ExampleEntityLogCreationCommandExecutor.java) inserts an audit row in [example_creation_log](src/main/resources/example-creation-log.sql). There is deliberately no unique constraint on the audit table. The Inbox prevents the repeated insert. A rollback removes both writes.
+`video-creation-log` identifies the logical subscriber. Inside a new receiver transaction the Inbox inserts `(subscriber_id, message_id)` and the [command executor](src/main/java/com/filipmikolajzeglen/example/VideoLogCreationCommandExecutor.java) inserts an audit row in [video_creation_log](src/main/resources/video-creation-log.sql). There is deliberately no unique constraint on the audit table. The Inbox prevents the repeated insert. A rollback removes both writes.
 
 [fmz-example.properties](src/main/resources/fmz-example.properties) enables the worker and initializes both FMZ tables and the audit log. Use migrations in a deployed service. Acknowledge the delivery after the receiver commits. For Kafka replace the local transport with [KafkaOutboxSender and KafkaInbox](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence#kafka). Keep the contract, subscription and command.
 
 - [OutboxDeliverySpec](src/test/groovy/com/filipmikolajzeglen/example/OutboxDeliverySpec.groovy) loses two acknowledgements and restarts the application. Three deliveries carry the same correlation ID and message ID. The database contains one entity, one Inbox row and one audit row.
-- [ExampleEntitySpec](src/test/groovy/com/filipmikolajzeglen/example/ExampleEntitySpec.groovy) checks invalid input, successful retry, rollback of the outer transaction, visibility from another connection and delivery failure.
+- [VideoSpec](src/test/groovy/com/filipmikolajzeglen/example/VideoSpec.groovy) checks invalid input, successful retry, rollback of the outer transaction, visibility from another connection and delivery failure.
 
 ## Transaction checks in this example
 
 [fmz-example.properties](src/main/resources/fmz-example.properties) enables `fmz.cqrs.jpa.require-transactions=true`. On startup, FMZ checks that the JPA entity manager joins the command transaction. The check does not write an entity.
 
-`ExampleEntitySpec` also tries to dispatch `ExampleEntityUpdateCommandDTO` while mapping an `ExampleEntityQueryDTO` result. The injected dispatcher raises `CommandInQueryException`. PostgreSQL receives just the select and the description stays unchanged. This synchronous rule also applies when a command called the query. Resume writes in the command after `perform` returns.
+`VideoSpec` also tries to dispatch `VideoUpdateCommandDTO` while mapping an `VideoQueryDTO` result. The injected dispatcher raises `CommandInQueryException`. PostgreSQL receives just the select and the description stays unchanged. This synchronous rule also applies when a command called the query. Resume writes in the command after `perform` returns.
 
 ## Run locally
 
@@ -302,7 +320,7 @@ mvn clean test
 
 ## Partner permissions over REST and gRPC
 
-Download the [Polish HTML presentation](docs/fmz-cqrs.html) and open it locally. Spring profile `client-api` enables `ExampleClientConfiguration` and `ExampleEntityApi`. Spring MVC and gRPC Java serve the same three operations through the existing client policy.
+Download the [Polish HTML presentation](docs/fmz-cqrs.html) and open it locally. Spring profile `client-api` enables `VideoClientConfiguration` and `VideoApi`. Spring MVC and gRPC Java serve the same three operations through the existing client policy.
 
 ```properties
 spring.profiles.active=client-api
@@ -314,25 +332,25 @@ Provision secrets using [FMZ Security Vault](https://github.com/filipmikolajzegl
 
 | Client | REST | gRPC | Rule |
 |---|---|---|---|
-| `partner-a` | `POST /entities` | — | `operations` + `rest` |
+| `partner-a` | `POST /videos` | — | `operations` + `rest` |
 | `partner-b` | — | `Find`, `Update` | `groups` + `grpc` |
-| `editor` | `GET /entities`, `PATCH /entities/{id}` | `Find`, `Update` | `commands`, `queries` |
-| `reader` | `GET /entities` | — | `rest` |
+| `editor` | `GET /videos`, `PATCH /videos/{id}` | `Find`, `Update` | `commands`, `queries` |
+| `reader` | `GET /videos` | — | `rest` |
 
 ```java
-var dto = ExampleEntityQueryDTO.builder()
-      .withColumns(Input.of(List.of(ExampleEntityColumn.LABEL, ExampleEntityColumn.MINUTES)))
+var dto = VideoQueryDTO.builder()
+      .withColumns(Input.of(List.of(VideoColumn.TITLE, VideoColumn.DURATION)))
       .build();
 var result = api.findGrpc("partner-b", authorization, dto);
 ```
 
-`authorization` contains the complete Bearer header. The adapter uses the fixed path `/example.v1.Entities/Find`. Switching to `findRest` with the same client is denied. A search grant does not establish record ownership. Apply the appropriate domain filters before pagination.
+`authorization` contains the complete Bearer header. The adapter uses the fixed path `/video.v1.Videos/Find`. Switching to `findRest` with the same client is denied. A search grant does not establish record ownership. Apply the appropriate domain filters before pagination.
 
-`ExampleClientSpec` starts PostgreSQL, reads this YAML with a test secret source and checks database and outbox effects. `PublicApiSpec` compiles the public DTOs without implementation classes. Running `mvn test` here does not require a live Vault.
+`VideoClientSpec` starts PostgreSQL, reads this YAML with a test secret source and checks database and outbox effects. `PublicApiSpec` compiles the public DTOs without implementation classes. Running `mvn test` here does not require a live Vault.
 
 ### Run both servers
 
-`ExampleApplication` enables the `client-api` profile. Spring MVC on `127.0.0.1:8080` and gRPC Java on `127.0.0.1:9090` share one dispatcher, database and policy. Run these PowerShell 7 commands in the repository root using Java 21, Maven, Docker, the local FMZ libraries and a dedicated terminal session. Maven generates the client and service base from [entities.proto](src/main/proto/entities.proto).
+`VideoApplication` enables the `client-api` profile. Spring MVC on `127.0.0.1:8080` and gRPC Java on `127.0.0.1:9090` share one dispatcher, database and policy. Run these PowerShell 7 commands in the repository root using Java 21, Maven, Docker, the local FMZ libraries and a dedicated terminal session. Maven generates the client and service base from [videos.proto](src/main/proto/videos.proto).
 
 For a local trial only, add the `local-secrets` profile. The script generates separate in-memory tokens, starts a temporary database and keeps the terminal available for requests. Use disposable tokens only. Both listeners use plaintext on loopback. For external deployment, secure the transport with TLS, use Vault and configure database migrations.
 
@@ -361,30 +379,30 @@ $jar = (Get-ChildItem target/*-server.jar).FullName
 $app = Start-Process java -ArgumentList ('-jar "' + $jar + '"') -PassThru -NoNewWindow
 ```
 
-Wait for `Started ExampleApplication` and use the same terminal. Use `create` only on the disposable database above. To use Vault in a new session, omit `local-secrets`, set `FMZ_SECURITY_VAULT_PROXY`, `FMZ_SECURITY_CLIENTS` and database credentials. The service loads the file on startup and refreshes it 30 seconds after each load finishes. Changing a local environment variable requires restarting the process.
+Wait for `Started VideoApplication` and use the same terminal. Use `create` only on the disposable database above. To use Vault in a new session, omit `local-secrets`, set `FMZ_SECURITY_VAULT_PROXY`, `FMZ_SECURITY_CLIENTS` and database credentials. The service loads the file on startup and refreshes it 30 seconds after each load finishes. Changing a local environment variable requires restarting the process.
 
 ### HTTP and gRPC requests
 
 ```powershell
-$base = 'http://127.0.0.1:8080/entities'
+$base = 'http://127.0.0.1:8080/videos'
 $writer = @{'X-Client-Id'='partner-a'; Authorization="Bearer $env:FMZ_DEMO_PARTNER_A"}
 $reader = @{'X-Client-Id'='reader'; Authorization="Bearer $env:FMZ_DEMO_READER"}
 $editor = @{'X-Client-Id'='editor'; Authorization="Bearer $env:FMZ_DEMO_EDITOR"}
-$row = Invoke-RestMethod $base -Method Post -Headers $writer -ContentType 'application/json' -Body '{"label":"Demo","minutes":15}'
-Invoke-RestMethod "${base}?active=true&columns=LABEL,MINUTES" -Headers $reader
+$row = Invoke-RestMethod $base -Method Post -Headers $writer -ContentType 'application/json' -Body '{"title":"Domowa pizza","duration":12}'
+Invoke-RestMethod "${base}?active=true&columns=TITLE,DURATION" -Headers $reader
 Invoke-RestMethod "$base/$($row.id)" -Method Patch -Headers $editor -ContentType 'application/json' -Body '{"description":{"value":"Hello"}}'
 (Invoke-WebRequest $base -Headers $writer -SkipHttpErrorCheck).StatusCode  # 403
 ```
 
-On `PATCH /entities/{id}` the optional body ID must match the path. Clear the description with `{"description":{"value":null}}`. `GET /entities` also accepts `id` and `minutes`. In gRPC, `optional` fields distinguish omission from `false` and `clearDescription: {}` clears the description.
+On `PATCH /videos/{id}` the optional body ID must match the path. Clear the description with `{"description":{"value":null}}`. `GET /videos` also accepts `id` and `duration`. In gRPC, `optional` fields distinguish omission from `false` and `clearDescription: {}` clears the description.
 
 Use [grpcurl](https://github.com/fullstorydev/grpcurl) for command-line calls. The `-expand-headers` flag reads the token from the process environment. Both commands use the local Protobuf contract.
 
 ```powershell
-$rpc = @('-plaintext','-import-path','src/main/proto','-proto','entities.proto','-expand-headers',
+$rpc = @('-plaintext','-import-path','src/main/proto','-proto','videos.proto','-expand-headers',
          '-H','x-client-id: partner-b','-H','authorization: Bearer ${FMZ_DEMO_PARTNER_B}')
-grpcurl @rpc -d '{"active":true,"columns":["LABEL","MINUTES"]}' 127.0.0.1:9090 example.v1.Entities/Find
-grpcurl @rpc -d '{"label":"Denied","minutes":15}' 127.0.0.1:9090 example.v1.Entities/Create
+grpcurl @rpc -d '{"active":true,"columns":["TITLE","DURATION"]}' 127.0.0.1:9090 video.v1.Videos/Find
+grpcurl @rpc -d '{"title":"Denied","duration":15}' 127.0.0.1:9090 video.v1.Videos/Create
 ```
 
 The first call returns a projection. The second returns `PERMISSION_DENIED`. No default client has gRPC `Create` access. The test changes a copy of the file, checks a successful write and revokes the old token.

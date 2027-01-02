@@ -14,8 +14,8 @@ class PublicApiSpec extends Specification {
             .findAll { new File(it).name ==~ /(fmz-cqrs-core|fmz-values|lombok|jakarta.validation-api|jackson-.*)-.*[.]jar/ }
             .join(File.pathSeparator)
       def source = Path.of('src/main/java/com/filipmikolajzeglen/example')
-      def files = ['ExampleEntityCreateCommandDTO', 'ExampleEntityUpdateCommandDTO', 'ExampleEntityQueryDTO',
-                   'ExampleEntityDTO', 'ExampleEntityColumn', 'ExampleEntityId', 'ExampleMinutes']
+      def files = ['VideoCreateCommandDTO', 'VideoUpdateCommandDTO', 'VideoQueryDTO',
+                   'VideoDTO', 'VideoColumn', 'VideoId', 'VideoDuration']
             .collect { source.resolve(it + '.java').toString() }
       def args = ['-classpath', cp, '-sourcepath', output.absolutePath, '-d', output.absolutePath,
                   '--release', '21', '-proc:full'] + files
