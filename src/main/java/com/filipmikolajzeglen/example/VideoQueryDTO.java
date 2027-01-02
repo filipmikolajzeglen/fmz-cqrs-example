@@ -26,15 +26,19 @@ public final class VideoQueryDTO extends Query<VideoDTO>
    private final Input<VideoDuration> duration = Input.omitted();
    @NonNull
    @Builder.Default
+   private final Input<@NotNull VideoDuration> maxDuration = Input.omitted();
+   @NonNull
+   @Builder.Default
    private final Input<List<VideoColumn>> columns = Input.omitted();
 
    private VideoQueryDTO(@NonNull Input<VideoId> id, @NonNull Input<Boolean> active,
-         @NonNull Input<VideoDuration> duration,
+         @NonNull Input<VideoDuration> duration, @NonNull Input<VideoDuration> maxDuration,
          @NonNull Input<List<VideoColumn>> columns)
    {
       this.id = id;
       this.active = active;
       this.duration = duration;
+      this.maxDuration = maxDuration;
       this.columns = columns.map(List::copyOf);
    }
 }

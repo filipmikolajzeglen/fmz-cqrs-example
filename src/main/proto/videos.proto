@@ -25,6 +25,20 @@ message FindRequest {
   optional bool active = 2;
   optional int32 duration = 3;  // Positive whole minutes.
   repeated Column columns = 4;
+  optional int32 max_duration = 5;  // Inclusive, in whole minutes.
+  PageOptions paging = 6;  // Omit to keep the unpaged response.
+}
+
+message PageOptions {
+  optional int32 page = 1;
+  optional int32 size = 2;
+  optional Column sort = 3;
+  SortDirection direction = 4;
+}
+
+enum SortDirection {
+  ASC = 0;
+  DESC = 1;
 }
 
 enum Column {
@@ -57,4 +71,6 @@ message VideoMessage {
 
 message FindResponse {
   repeated VideoMessage videos = 1;
+  optional int64 total_elements = 2;
+  optional int32 total_pages = 3;
 }

@@ -7,6 +7,7 @@ import java.util.NoSuchElementException;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.filipmikolajzeglen.cqrs.core.Order;
 import com.filipmikolajzeglen.security.ClientDirectory;
 import com.filipmikolajzeglen.values.Input;
 import jakarta.servlet.http.HttpServletRequest;
@@ -41,10 +42,15 @@ final class VideoRestController
    }
 
    @GetMapping
-   List<VideoDTO> find(HttpServletRequest request,
+   ResponseEntity<List<VideoDTO>> find(HttpServletRequest request,
          @RequestParam(name = "id", required = false) Long id,
          @RequestParam(name = "active", required = false) Boolean active,
          @RequestParam(name = "duration", required = false) Integer duration,
+         @RequestParam(name = "maxDuration", required = false) Integer maxDuration,
+         @RequestParam(name = "page", required = false) Integer page,
+         @RequestParam(name = "size", required = false) Integer size,
+         @RequestParam(name = "sort", required = false) VideoColumn sort,
+         @RequestParam(name = "direction", required = false) Order.Direction direction,
          @RequestParam(name = "columns", required = false) List<VideoColumn> columns)
    {
       var headers = headers(request);
@@ -54,8 +60,19 @@ final class VideoRestController
       if (id != null) builder.withId(Input.of(new VideoId(id)));
       if (active != null) builder.withActive(Input.of(active));
       if (duration != null) builder.withDuration(Input.of(new VideoDuration(duration)));
+      if (maxDuration != null) builder.withMaxDuration(Input.of(new VideoDuration(maxDuration)));
       if (columns != null) builder.withColumns(Input.of(columns));
-      return api.findRest(headers.client(), headers.authorization(), builder.build());
+      if (page == null && size == null && sort == null && direction == null)
+      {
+         return ResponseEntity.ok(api.findRest(headers.client(), headers.authorization(), builder.build()));
+      }
+      var paging = new VideoPageRequest(page == null ? 0 : page, size == null ? 20 : size,
+            sort == null ? VideoColumn.TITLE : sort, direction == null ? Order.Direction.ASC : direction);
+      var result = api.pageRest(headers.client(), headers.authorization(), builder.build(), paging);
+      return ResponseEntity.ok()
+            .header("X-Total-Elements", Long.toString(result.getTotalElements()))
+            .header("X-Total-Pages", Integer.toString(result.getTotalPages()))
+            .body(result.getContent());
    }
 
    @PatchMapping("/{id}")

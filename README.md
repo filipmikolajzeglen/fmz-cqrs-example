@@ -22,6 +22,34 @@ In both cases the test verifies that the list selects only `title` and `duration
 
 The Spring Data JPA service and repositories use no FMZ imports. They live in test sources outside application scanning. The comparison covers writes through durable enqueue. [OutboxDeliverySpec](src/test/groovy/com/filipmikolajzeglen/example/OutboxDeliverySpec.groovy) separately exercises FMZ delivery retries and duplicate handling.
 
+### Dynamic search in both implementations
+
+Open **06 Specification i FMZ** in the Polish slide deck. The test adds “Chleb” (25 min) and “Lemoniada” (8 min) to the three videos. Filter for active videos up to and including 12 minutes, longest first. Page 0 contains “Domowa pizza” and “Lemoniada”. Page 1 contains “Apetyt”. There are 3 matches across 2 pages.
+
+**Spring Data JPA**
+
+```java
+var page = service.search(true, 12, List.of(TITLE, DURATION),
+      DURATION, Sort.Direction.DESC, 0, 2);
+```
+
+**FMZ**
+
+```java
+var query = VideoQueryDTO.builder()
+      .withActive(Input.of(true))
+      .withMaxDuration(Input.of(new VideoDuration(12)))
+      .withColumns(Input.of(List.of(TITLE, DURATION)))
+      .build();
+var request = new VideoPageRequest(0, 2, DURATION, Order.Direction.DESC);
+var page = dispatcher.perform(query, request.strategy());
+```
+
+Both snippets use `TITLE` and `DURATION` from [VideoColumn](src/main/java/com/filipmikolajzeglen/example/VideoColumn.java). Change the columns to `List.of(TITLE)` to select just the titles while sorting by duration. Title and video ID break ties. Tests cover generated SQL, ordering and totals, including empty results, omitted filters and out-of-range pages.
+
+- **Spring Data JPA.** [VideoSpecifications](src/test/java/com/filipmikolajzeglen/springdata/VideoSpecifications.java) combines supplied conditions with `and`. For full entities, call `videos.findAll(spec, request)`. In this project with Spring Data JPA 3.4.3, the test using `findBy`, `as(TitleOnly.class)` and `project("title")` returns a title-only view while SQL selects six columns. [VideoSelectionImpl](src/test/java/com/filipmikolajzeglen/springdata/VideoSelectionImpl.java) uses the same specification with the Criteria API to limit the SQL selection at runtime. [VideoService](src/test/java/com/filipmikolajzeglen/springdata/VideoService.java) uses `PageableExecutionUtils` to build the page and run the count query when needed.
+- **FMZ.** [VideoQueryAssembler](src/main/java/com/filipmikolajzeglen/example/VideoQueryAssembler.java) maps the field list to getters on `Video`. [VideoQuery](src/main/java/com/filipmikolajzeglen/example/VideoQuery.java) defines filters and columns. [VideoPageRequest](src/main/java/com/filipmikolajzeglen/example/VideoPageRequest.java) combines `paged` with `orderedBy`. Sort keys come from `sortableAs` in [VideoDTOAssembler](src/main/java/com/filipmikolajzeglen/example/VideoDTOAssembler.java). Other queries can reuse the projection and pagination support.
+
 ## Arguments
 
 `Input` and `Choice` come from `com.filipmikolajzeglen.values`. The input assembler preserves the caller's intent.
@@ -64,7 +92,7 @@ var videos = dispatcher.perform(full, ResultStrategy.all());
 var rows = dispatcher.perform(partial, ResultStrategy.all());
 ```
 
-[VideoQuery](src/main/java/com/filipmikolajzeglen/example/VideoQuery.java) holds `id`, `active`, `duration` and `columns`. It copies the selected columns in the constructor. `Input<Collection<Getter<Video, ?>>>` allows references to attributes of different types.
+[VideoQuery](src/main/java/com/filipmikolajzeglen/example/VideoQuery.java) holds `id`, `active`, `duration`, `maxDuration` and `columns`. It copies the selected columns in the constructor. `Input<Collection<Getter<Video, ?>>>` allows references to attributes of different types.
 
 ```java
 var query = DatabaseQuery.builder(Video.class)
@@ -72,10 +100,12 @@ var query = DatabaseQuery.builder(Video.class)
       .property(Video::getId).optionally().equalTo(id.map(VideoId::value))
       .property(Video::getDuration).optionally().equalTo(duration)
       .property(Video::getActive).optionally().equalTo(active)
-      .orderBy(Video::getTitle, Order.Direction.ASC)
-      .build();
+      .orderBy(Video::getTitle, Order.Direction.ASC);
 
-return context.perform(query, resultStrategy);
+maxDuration.ifSupplied(limit -> query.withRestriction((cb, root) ->
+      cb.lessThanOrEqualTo(root.<VideoDuration>get("duration"), limit)));
+
+return context.perform(query.build(), resultStrategy);
 ```
 
 Omitting `withColumns` or passing `Input.of(List.of())` loads the full entity. Selecting title and duration with `all()` fetches just these columns. Other fields remain null. Duplicate properties fail before SQL. Use `select` for a fixed, nonempty selection. `optionally().columns(columns)` preserves an existing selection on omission or an empty list. Clear it with `selectAll()`. `Input.of(null)` is invalid for columns. For `equalTo` it means SQL `IS NULL`. Partial videos are read-only. Filters and sorting may reference unselected properties.
@@ -414,6 +444,34 @@ The first call returns a projection. The second returns `PERMISSION_DENIED`. No 
 | Secret unavailable | 503 | `UNAVAILABLE` |
 | Invalid input | 400 | `INVALID_ARGUMENT` |
 | Missing update target | 404 | `NOT_FOUND` |
+
+### The same page over REST and gRPC
+
+Start with a fresh database and run the previous examples to create “Domowa pizza” and define the PowerShell variables. Add the other four videos once. [NetworkAuthorizationTest](src/test/java/com/filipmikolajzeglen/example/NetworkAuthorizationTest.java) also runs this scenario with its own servers.
+
+```powershell
+@(
+   '{"title":"Apetyt","duration":5}'
+   '{"title":"Próba","duration":3,"active":{"value":false}}'
+   '{"title":"Chleb","duration":25}'
+   '{"title":"Lemoniada","duration":8}'
+) | ForEach-Object {
+   Invoke-RestMethod $base -Method Post -Headers $writer -ContentType 'application/json; charset=utf-8' -Body $_
+}
+
+$view = "${base}?active=true&maxDuration=12&columns=TITLE&sort=DURATION&direction=DESC&size=2"
+$response = Invoke-WebRequest "$view&page=0" -Headers $reader
+$response.Content
+$response.Headers['X-Total-Elements']
+$response.Headers['X-Total-Pages']
+Invoke-RestMethod "$view&page=1" -Headers $reader
+
+grpcurl @rpc -d '{"active":true,"maxDuration":12,"columns":["TITLE"],"paging":{"sort":"DURATION","direction":"DESC","page":0,"size":2}}' 127.0.0.1:9090 video.v1.Videos/Find
+```
+
+- `maxDuration` is an inclusive upper bound in positive whole minutes. `duration` requires an exact match. All supplied filters apply together. `active=false` selects hidden videos. Omitting that filter includes both states.
+- Any of `page`, `size`, `sort` or `direction` in REST, or a `paging` object in gRPC, enables paging. Defaults are `0`, `20`, `TITLE` and `ASC`. Page size must be 1–100. The zero-based page number must be nonnegative and its offset must fit in `Integer.MAX_VALUE`. Choose one `VideoColumn` sort field and either `ASC` or `DESC`.
+- REST returns a video array and the headers `X-Total-Elements` and `X-Total-Pages`. gRPC returns `total_elements` and `total_pages`. Without paging, both APIs still return all matching videos without totals. Regenerate the gRPC client from [videos.proto](src/main/proto/videos.proto) to use the new fields.
 
 Stop the demo and close the dedicated terminal to discard the temporary environment variables.
 

@@ -15,7 +15,7 @@ class PublicApiSpec extends Specification {
             .join(File.pathSeparator)
       def source = Path.of('src/main/java/com/filipmikolajzeglen/example')
       def files = ['VideoCreateCommandDTO', 'VideoUpdateCommandDTO', 'VideoQueryDTO',
-                   'VideoDTO', 'VideoColumn', 'VideoId', 'VideoDuration']
+                   'VideoDTO', 'VideoColumn', 'VideoPageRequest', 'VideoId', 'VideoDuration']
             .collect { source.resolve(it + '.java').toString() }
       def args = ['-classpath', cp, '-sourcepath', output.absolutePath, '-d', output.absolutePath,
                   '--release', '21', '-proc:full'] + files

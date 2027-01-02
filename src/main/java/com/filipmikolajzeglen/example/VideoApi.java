@@ -3,6 +3,7 @@ package com.filipmikolajzeglen.example;
 import java.util.List;
 
 import com.filipmikolajzeglen.assemblers.cqrs.ApiRoute;
+import com.filipmikolajzeglen.cqrs.core.PagedResult;
 import com.filipmikolajzeglen.cqrs.core.ResultStrategy;
 import com.filipmikolajzeglen.security.ClientApi;
 import org.springframework.context.annotation.Profile;
@@ -31,6 +32,16 @@ public record VideoApi(ClientApi api)
    public List<VideoDTO> findGrpc(String client, String bearer, VideoQueryDTO dto)
    {
       return api.perform(client, bearer, ApiRoute.grpc("/video.v1.Videos/Find"), dto, ResultStrategy.all());
+   }
+
+   public PagedResult<VideoDTO> pageRest(String client, String bearer, VideoQueryDTO dto, VideoPageRequest request)
+   {
+      return api.perform(client, bearer, ApiRoute.rest("GET", "/videos"), dto, request.strategy());
+   }
+
+   public PagedResult<VideoDTO> pageGrpc(String client, String bearer, VideoQueryDTO dto, VideoPageRequest request)
+   {
+      return api.perform(client, bearer, ApiRoute.grpc("/video.v1.Videos/Find"), dto, request.strategy());
    }
 
    public VideoDTO updateRest(String client, String bearer, VideoId pathId, VideoUpdateCommandDTO dto)

@@ -124,6 +124,74 @@ class NetworkAuthorizationTest
       return jdbc.queryForObject("select count(*) from " + table, Long.class);
    }
 
+   @Test
+   void restAndGrpcPageByDurationEvenWhenOnlyTitlesAreVisible() throws Exception
+   {
+      for (var body : List.of("""
+            {"title":"Apetyt","duration":5}
+            """, """
+            {"title":"Próba","duration":3,"active":{"value":false}}
+            """, """
+            {"title":"Chleb","duration":25}
+            """, """
+            {"title":"Lemoniada","duration":8}
+            """))
+      {
+         assertEquals(201, request("partner-a", "POST", "", body).statusCode(), body);
+      }
+      String path = "?active=true&maxDuration=12&columns=TITLE";
+      String paging = "&size=2&sort=DURATION&direction=DESC&page=";
+      var query = FindRequest.newBuilder().setActive(true).setMaxDuration(12).addColumns(Column.TITLE);
+      var options = PageOptions.newBuilder().setSort(Column.DURATION).setDirection(SortDirection.DESC).setSize(2);
+      var pages = List.of(List.of("Domowa pizza", "Lemoniada"), List.of("Apetyt"), List.<String>of());
+      for (int i = 0; i < pages.size(); i++)
+      {
+         var response = request("reader", "GET", path + paging + i, null);
+         assertEquals(200, response.statusCode(), response.body());
+         assertEquals("3", response.headers().firstValue("X-Total-Elements").orElseThrow());
+         assertEquals("2", response.headers().firstValue("X-Total-Pages").orElseThrow());
+         assertEquals(json.valueToTree(pages.get(i).stream().map(t -> Map.of("title", t)).toList()),
+               json.readTree(response.body()));
+         var result = rpc("partner-b").find(query.setPaging(options.setPage(i)).build());
+         assertEquals(3, result.getTotalElements());
+         assertEquals(2, result.getTotalPages());
+         assertEquals(pages.get(i).stream().map(t -> VideoMessage.newBuilder().setTitle(t).build()).toList(),
+               result.getVideosList());
+      }
+      assertEquals(403, request("partner-a", "GET", path + paging + 0, null).statusCode());
+      denied(Status.Code.PERMISSION_DENIED, () -> rpc("reader").find(query.build()));
+      var all = request("reader", "GET", path, null);
+      assertTrue(all.headers().firstValue("X-Total-Elements").isEmpty());
+      assertEquals(3, json.readTree(all.body()).size());
+      var unpaged = rpc("partner-b").find(query.clearPaging().build());
+      assertFalse(unpaged.hasTotalElements());
+      assertFalse(unpaged.hasTotalPages());
+      assertEquals(3, unpaged.getVideosCount());
+   }
+
+   @Test
+   void pagingUsesDefaultsAndRejectsInvalidLimitsOrKeys() throws Exception
+   {
+      var rest = request("reader", "GET", "?sort=TITLE", null);
+      assertEquals("1", rest.headers().firstValue("X-Total-Pages").orElseThrow());
+      assertEquals(1, rpc("partner-b").find(FindRequest.newBuilder()
+            .setPaging(PageOptions.getDefaultInstance()).build()).getTotalPages());
+      for (String invalid : List.of("maxDuration=0", "size=0", "size=101", "page=-1",
+            "sort=VERSION", "direction=DOWN"))
+      {
+         assertEquals(400, request("reader", "GET", "?" + invalid, null).statusCode(), invalid);
+      }
+      for (var invalid : List.of(PageOptions.newBuilder().setSize(0), PageOptions.newBuilder().setSize(101),
+            PageOptions.newBuilder().setPage(-1), PageOptions.newBuilder().setSort(Column.COLUMN_UNSPECIFIED),
+            PageOptions.newBuilder().setDirectionValue(99)))
+      {
+         denied(Status.Code.INVALID_ARGUMENT, () -> rpc("partner-b").find(
+               FindRequest.newBuilder().setPaging(invalid).build()));
+      }
+      denied(Status.Code.INVALID_ARGUMENT, () -> rpc("partner-b").find(
+            FindRequest.newBuilder().setMaxDuration(0).build()));
+   }
+
    private static Stream<Arguments> matrix()
    {
       return CLIENTS.stream().flatMap(client -> Stream.of("REST", "gRPC").flatMap(transport ->

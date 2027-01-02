@@ -3,6 +3,7 @@ package com.filipmikolajzeglen.example;
 import java.util.NoSuchElementException;
 import java.util.function.Function;
 
+import com.filipmikolajzeglen.cqrs.core.Order;
 import com.filipmikolajzeglen.example.grpc.*;
 import com.filipmikolajzeglen.security.ClientDirectory;
 import com.filipmikolajzeglen.values.Choice;
@@ -41,14 +42,29 @@ final class VideoGrpcService extends VideosGrpc.VideosImplBase
          if (request.hasId()) builder.withId(Input.of(new VideoId(request.getId())));
          if (request.hasActive()) builder.withActive(Input.of(request.getActive()));
          if (request.hasDuration()) builder.withDuration(Input.of(new VideoDuration(request.getDuration())));
+         if (request.hasMaxDuration()) builder.withMaxDuration(Input.of(new VideoDuration(request.getMaxDuration())));
          if (request.getColumnsCount() > 0)
          {
             builder.withColumns(Input.of(request.getColumnsList().stream()
                   .map(column -> VideoColumn.valueOf(column.name())).toList()));
          }
          var result = FindResponse.newBuilder();
-         api.findGrpc(headers.client(), headers.authorization(), builder.build())
-               .forEach(dto -> result.addVideos(message(dto)));
+         if (request.hasPaging())
+         {
+            var options = request.getPaging();
+            var paging = new VideoPageRequest(options.hasPage() ? options.getPage() : 0,
+                  options.hasSize() ? options.getSize() : 20,
+                  options.hasSort() ? VideoColumn.valueOf(options.getSort().name()) : VideoColumn.TITLE,
+                  Order.Direction.valueOf(options.getDirection().name()));
+            var page = api.pageGrpc(headers.client(), headers.authorization(), builder.build(), paging);
+            result.setTotalElements(page.getTotalElements()).setTotalPages(page.getTotalPages());
+            page.getContent().forEach(dto -> result.addVideos(message(dto)));
+         }
+         else
+         {
+            api.findGrpc(headers.client(), headers.authorization(), builder.build())
+                  .forEach(dto -> result.addVideos(message(dto)));
+         }
          return result.build();
       });
    }

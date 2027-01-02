@@ -30,15 +30,19 @@ public final class VideoQuery extends AutonomousQuery<Video>
    private final Input<VideoDuration> duration = Input.omitted();
    @NonNull
    @Builder.Default
+   private final Input<@NotNull VideoDuration> maxDuration = Input.omitted();
+   @NonNull
+   @Builder.Default
    private final Input<Collection<Getter<Video, ?>>> columns = Input.omitted();
 
    private VideoQuery(@NonNull Input<VideoId> id, @NonNull Input<Boolean> active,
-         @NonNull Input<VideoDuration> duration,
+         @NonNull Input<VideoDuration> duration, @NonNull Input<VideoDuration> maxDuration,
          @NonNull Input<Collection<Getter<Video, ?>>> columns)
    {
       this.id = id;
       this.active = active;
       this.duration = duration;
+      this.maxDuration = maxDuration;
       this.columns = columns.map(List::copyOf);
    }
 
@@ -50,9 +54,11 @@ public final class VideoQuery extends AutonomousQuery<Video>
             .property(Video::getId).optionally().equalTo(id.map(VideoId::value))
             .property(Video::getDuration).optionally().equalTo(duration)
             .property(Video::getActive).optionally().equalTo(active)
-            .orderBy(Video::getTitle, Order.Direction.ASC)
-            .build();
+            .orderBy(Video::getTitle, Order.Direction.ASC);
 
-      return context.perform(query, resultStrategy);
+      maxDuration.ifSupplied(limit -> query.withRestriction((cb, root) ->
+            cb.lessThanOrEqualTo(root.<VideoDuration>get("duration"), limit)));
+
+      return context.perform(query.build(), resultStrategy);
    }
 }

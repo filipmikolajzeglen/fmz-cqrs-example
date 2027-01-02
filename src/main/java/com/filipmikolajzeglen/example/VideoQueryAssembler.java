@@ -18,6 +18,7 @@ record VideoQueryAssembler(VideoDTOAssembler resultAssembler)
             .withId(dto.getId())
             .withActive(dto.getActive())
             .withDuration(dto.getDuration())
+            .withMaxDuration(dto.getMaxDuration())
             .withColumns(dto.getColumns().map(columns -> columns.stream()
                   .map(VideoQueryAssembler::getter).toList()))
             .build();

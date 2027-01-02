@@ -22,6 +22,34 @@ W obu wariantach test sprawdza wybór tylko kolumn `title` i `duration`, kolejno
 
 Wariant Spring Data JPA używa zwykłego serwisu i repozytoriów bez importów FMZ. Działa w źródłach testowych, poza skanowaniem aplikacji. Zakres porównania zapisu kończy się na trwałym dodaniu wiadomości do kolejki. W FMZ dalszą wysyłkę i obsługę duplikatów sprawdza [OutboxDeliverySpec](src/test/groovy/com/filipmikolajzeglen/example/OutboxDeliverySpec.groovy).
 
+### Dynamiczne wyszukiwanie w obu wariantach
+
+W spisie treści prezentacji wybierz **06 Specification i FMZ**. Test dodaje do trzech filmów „Chleb” (25 min) i „Lemoniadę” (8 min). Szukamy aktywnych nagrań do 12 minut włącznie, od najdłuższego. Strona 0 zawiera „Domową pizzę” i „Lemoniadę”, a strona 1 tylko „Apetyt”. Łącznie są 3 wyniki i 2 strony.
+
+**Spring Data JPA**
+
+```java
+var page = service.search(true, 12, List.of(TITLE, DURATION),
+      DURATION, Sort.Direction.DESC, 0, 2);
+```
+
+**FMZ**
+
+```java
+var query = VideoQueryDTO.builder()
+      .withActive(Input.of(true))
+      .withMaxDuration(Input.of(new VideoDuration(12)))
+      .withColumns(Input.of(List.of(TITLE, DURATION)))
+      .build();
+var request = new VideoPageRequest(0, 2, DURATION, Order.Direction.DESC);
+var page = dispatcher.perform(query, request.strategy());
+```
+
+W obu fragmentach `TITLE` i `DURATION` pochodzą z [VideoColumn](src/main/java/com/filipmikolajzeglen/example/VideoColumn.java). Zmień kolumny na `List.of(TITLE)`, aby pobrać same tytuły i zachować sortowanie po czasie. Przy remisie decydują tytuł i identyfikator filmu. Test sprawdza SQL, kolejność i liczniki także dla pustego wyniku, brakujących filtrów i strony poza zakresem.
+
+- **Spring Data JPA.** [VideoSpecifications](src/test/java/com/filipmikolajzeglen/springdata/VideoSpecifications.java) łączy podane warunki przez `and`. Dla pełnych encji wystarczy `videos.findAll(spec, request)`. W tym projekcie na Spring Data JPA 3.4.3 test z `findBy`, `as(TitleOnly.class)` i `project("title")` zwraca widok z tytułem, ale SQL wybiera sześć kolumn. [VideoSelectionImpl](src/test/java/com/filipmikolajzeglen/springdata/VideoSelectionImpl.java) używa tej samej specyfikacji i Criteria API, aby dynamicznie ograniczyć `SELECT`. [VideoService](src/test/java/com/filipmikolajzeglen/springdata/VideoService.java) składa stronę przez `PageableExecutionUtils`, które wywołuje licznik, gdy jest potrzebny.
+- **FMZ.** [VideoQueryAssembler](src/main/java/com/filipmikolajzeglen/example/VideoQueryAssembler.java) tłumaczy listę pól na metody klasy `Video`. [VideoQuery](src/main/java/com/filipmikolajzeglen/example/VideoQuery.java) określa filtry i kolumny, a [VideoPageRequest](src/main/java/com/filipmikolajzeglen/example/VideoPageRequest.java) łączy `paged` z `orderedBy`. Nazwy do sortowania pochodzą z `sortableAs` w [VideoDTOAssembler](src/main/java/com/filipmikolajzeglen/example/VideoDTOAssembler.java). Obsługę projekcji i stronicowania można wykorzystać w kolejnych zapytaniach.
+
 ## Konwencja argumentów
 
 Typy `Input` i `Choice` pochodzą z pakietu `com.filipmikolajzeglen.values`. Assembler wejścia przekazuje intencję wywołującego do operacji wewnętrznej.
@@ -64,7 +92,7 @@ var videos = dispatcher.perform(full, ResultStrategy.all());
 var rows = dispatcher.perform(partial, ResultStrategy.all());
 ```
 
-[VideoQuery](src/main/java/com/filipmikolajzeglen/example/VideoQuery.java) przechowuje `id`, `active`, `duration` i `columns`. Konstruktor kopiuje przekazane kolumny. Pole `columns` ma typ `Input<Collection<Getter<Video, ?>>>`. Getter wskazuje właściwość encji i pozwala łączyć pola różnych typów w jednym zapytaniu.
+[VideoQuery](src/main/java/com/filipmikolajzeglen/example/VideoQuery.java) przechowuje `id`, `active`, `duration`, `maxDuration` i `columns`. Konstruktor kopiuje przekazane kolumny. Pole `columns` ma typ `Input<Collection<Getter<Video, ?>>>`. Getter wskazuje właściwość encji i pozwala łączyć pola różnych typów w jednym zapytaniu.
 
 ```java
 var query = DatabaseQuery.builder(Video.class)
@@ -72,10 +100,12 @@ var query = DatabaseQuery.builder(Video.class)
       .property(Video::getId).optionally().equalTo(id.map(VideoId::value))
       .property(Video::getDuration).optionally().equalTo(duration)
       .property(Video::getActive).optionally().equalTo(active)
-      .orderBy(Video::getTitle, Order.Direction.ASC)
-      .build();
+      .orderBy(Video::getTitle, Order.Direction.ASC);
 
-return context.perform(query, resultStrategy);
+maxDuration.ifSupplied(limit -> query.withRestriction((cb, root) ->
+      cb.lessThanOrEqualTo(root.<VideoDuration>get("duration"), limit)));
+
+return context.perform(query.build(), resultStrategy);
 ```
 
 | Wybór kolumn | Wynik |
@@ -424,6 +454,34 @@ Pierwsze wywołanie zwraca projekcję, drugie kończy się `PERMISSION_DENIED`. 
 | Sekret niedostępny | 503 | `UNAVAILABLE` |
 | Błędne dane | 400 | `INVALID_ARGUMENT` |
 | Brak obiektu do edycji | 404 | `NOT_FOUND` |
+
+### Ta sama strona w REST i gRPC
+
+Na świeżej bazie wykonaj najpierw powyższe przykłady, żeby mieć „Domową pizzę” i zmienne PowerShell. Dodaj pozostałe cztery filmy tylko raz. [NetworkAuthorizationTest](src/test/java/com/filipmikolajzeglen/example/NetworkAuthorizationTest.java) odtwarza tę próbę bez ręcznego uruchamiania serwera.
+
+```powershell
+@(
+   '{"title":"Apetyt","duration":5}'
+   '{"title":"Próba","duration":3,"active":{"value":false}}'
+   '{"title":"Chleb","duration":25}'
+   '{"title":"Lemoniada","duration":8}'
+) | ForEach-Object {
+   Invoke-RestMethod $base -Method Post -Headers $writer -ContentType 'application/json; charset=utf-8' -Body $_
+}
+
+$view = "${base}?active=true&maxDuration=12&columns=TITLE&sort=DURATION&direction=DESC&size=2"
+$response = Invoke-WebRequest "$view&page=0" -Headers $reader
+$response.Content
+$response.Headers['X-Total-Elements']
+$response.Headers['X-Total-Pages']
+Invoke-RestMethod "$view&page=1" -Headers $reader
+
+grpcurl @rpc -d '{"active":true,"maxDuration":12,"columns":["TITLE"],"paging":{"sort":"DURATION","direction":"DESC","page":0,"size":2}}' 127.0.0.1:9090 video.v1.Videos/Find
+```
+
+- `maxDuration` to górna granica czasu w pełnych minutach, włącznie z podaną wartością. `duration` wymaga dokładnego dopasowania. Wszystkie podane filtry obowiązują jednocześnie. `active=false` wybiera ukryte filmy. Pominięcie filtra obejmuje oba stany.
+- Podanie któregokolwiek z `page`, `size`, `sort`, `direction` w REST lub obiektu `paging` w gRPC włącza stronicowanie. Domyślne wartości to `0`, `20`, `TITLE` i `ASC`. Rozmiar strony musi mieścić się w zakresie 1–100. Numer strony jest nieujemny, a przesunięcie nie może przekroczyć `Integer.MAX_VALUE`. Sortować można według jednego pola z `VideoColumn` w kierunku `ASC` lub `DESC`.
+- REST zwraca tablicę filmów i nagłówki `X-Total-Elements` oraz `X-Total-Pages`. Odpowiedź gRPC zawiera pola `total_elements` i `total_pages`. Bez stronicowania oba interfejsy nadal zwracają całą pasującą listę bez liczników. Wygeneruj klienta gRPC z aktualnego [videos.proto](src/main/proto/videos.proto), aby korzystać z nowych pól.
 
 Zakończ próbę i zamknij sesję terminala, aby usunąć zmienne z tymczasowymi danymi.
 
