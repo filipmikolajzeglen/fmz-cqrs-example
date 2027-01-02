@@ -9,11 +9,15 @@ import java.util.concurrent.*;
 import java.util.stream.Stream;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxSender;
+import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxSettings;
+import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxWorker;
 import com.filipmikolajzeglen.example.grpc.*;
 import com.filipmikolajzeglen.security.*;
 import com.google.protobuf.Empty;
 import io.grpc.*;
 import io.grpc.stub.MetadataUtils;
+import jakarta.persistence.EntityManagerFactory;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -69,11 +73,42 @@ class NetworkAuthorizationTest
    @BeforeEach
    void seed() throws Exception
    {
-      jdbc.execute("truncate video, fmz_outbox");
+      jdbc.execute("truncate video, fmz_outbox, fmz_inbox, video_creation_log");
       var result = request("partner-a", "POST", "", CREATE);
       assertEquals(201, result.statusCode(), result.body());
       id = json.readTree(result.body()).required("id").asLong();
       assertTrue(id > 0);
+   }
+
+   @Test
+   void authorizedCreateReachesTheHistorySubscriberAfterCommit()
+   {
+      // The fixture created the video through partner-a's POST /videos. Drive delivery explicitly
+      // so the test can check the committed HTTP result before the first delivery attempt.
+      assertEquals(1, count("video"));
+      assertEquals(1, count("fmz_outbox"));
+      assertEquals(0, count("fmz_inbox"));
+      assertEquals(0, count("video_creation_log"));
+      String message = jdbc.queryForObject("""
+            select id from fmz_outbox
+            where topic = 'video.created.v1' and payload = ? and sent_at is null
+            """, String.class, Long.toString(id));
+
+      try (var worker = new OutboxWorker(app.getBean(EntityManagerFactory.class),
+            app.getBean(OutboxSender.class), OutboxSettings.DEFAULT))
+      {
+         assertEquals(1, worker.dispatchPending());
+         assertEquals(0, worker.dispatchPending());
+      }
+
+      assertEquals(1, count("fmz_inbox"));
+      assertEquals(1, count("video_creation_log"));
+      assertEquals(id, jdbc.queryForObject("""
+            select log.video_id from video_creation_log log
+            join fmz_inbox inbox on inbox.message_id = cast(log.message_id as varchar)
+            join fmz_outbox outbox on outbox.id = inbox.message_id
+            where inbox.subscriber_id = ? and outbox.id = ? and outbox.sent_at is not null
+            """, Long.class, VideoEventSubscriber.SUBSCRIBER, message));
    }
 
    @AfterAll

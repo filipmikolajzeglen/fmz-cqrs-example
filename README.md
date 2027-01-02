@@ -8,13 +8,39 @@ An author adds a 12-minute video titled “Domowa pizza”. A viewer opens the l
 
 **Breaking change to the sample contract.** Use a fresh demo database. The new names are `/videos`, `video.v1.Videos`, `title`, `duration` and `video.created.v1`. Update clients, permissions and generated classes from [videos.proto](src/main/proto/videos.proto). The sample does not migrate previous records or pending events. The `active=true` filter selects a list view. A grant to call the search method by itself does not restrict the client to active videos.
 
+## Where the operation runs
+
+- Autonomous operations implement business logic through the FMZ context. [VideoUpdateCommand](src/main/java/com/filipmikolajzeglen/example/VideoUpdateCommand.java) can issue commands and queries. [VideoQuery](src/main/java/com/filipmikolajzeglen/example/VideoQuery.java) can issue only queries. By convention, both delegate resource access to other operations.
+- For injected services or direct access to resources, put the data in a `Command` or `Query` and the logic in its executor or performer. The catalog nests an `Executor` with an `execute` method inside the command. A custom query can likewise contain a `Performer` with a `perform` method. The dispatcher identifies the operation type through the implemented interface.
+- [VideoCreateCommand.Executor](src/main/java/com/filipmikolajzeglen/example/VideoCreateCommand.java) uses the context and Spring services. [VideoLogCreationCommand.Executor](src/main/java/com/filipmikolajzeglen/example/VideoLogCreationCommand.java) uses `JdbcTemplate` in the receiver transaction. Spring registers both nested records through `@Component`.
+
+Chapter 13 of the [Polish slide deck](docs/fmz-cqrs.html) shows complete class and record declarations with source line numbers. Press `End` for the animation from `POST /videos` to the history entry. The example uses Spring for local transport. Once the video and the Outbox entry commit, the API can return HTTP 201 independently of event delivery. The test `NetworkAuthorizationTest.authorizedCreateReachesTheHistorySubscriberAfterCommit` verifies this flow with a test secret source.
+
+## Nine result strategies
+
+Slide 31 shows all nine outcomes for a single query with two matches. Each row represents a separate call to the dispatcher. The animation highlights the rows in turn. Select a strategy to pause on its result.
+
+| Call | Use |
+| --- | --- |
+| `single()` | Exactly one match. Zero or multiple matches cause an exception. |
+| `optional()` | Zero or one match as an `Optional`. Multiple matches cause an exception. |
+| `first()` | First match in the requested order or an empty `Optional`. |
+| `all()` | A list of all matches. |
+| `exist()` | Whether at least one match exists. |
+| `count()` | The number of matches as a `long`. |
+| `paged(page, size)` | A zero-based page with content, total results and page count. |
+| `sliced(offset, limit)` | A window after skipping `offset` rows, with a flag for more rows. |
+| `cursor(limit)` and `cursor(limit, token)` | A window with previous and next cursors. |
+
+The overload `paged(page, size, totalCount)` uses the supplied total for an in-memory list. The JPA performer counts matching rows for `DatabaseQuery`. [VideoSpec](src/test/groovy/com/filipmikolajzeglen/example/VideoSpec.groovy) covers both cases and all strategies. Range operators are `lessThan`, `lessThanOrEqualTo`, `greaterThan` and `greaterThanOrEqualTo`. With `optionally()`, `Input.omitted()` skips the bound and `Input.of(null)` is rejected.
+
 ## Spring Data JPA and FMZ on the same data
 
 With JDK 21, Maven, the FMZ dependencies installed locally and Docker running, run `mvn test -Dtest=VideoCatalogComparisonTest`. The [comparison test](src/test/java/com/filipmikolajzeglen/springdata/VideoCatalogComparisonTest.java) runs both variants on the same PostgreSQL instance in separate tables. It creates “Domowa pizza”, “Apetyt” and “Próba”, then hides “Próba”.
 
 | Operation | Spring Data JPA | FMZ |
 | --- | --- | --- |
-| Save the video and message | [VideoService](src/test/java/com/filipmikolajzeglen/springdata/VideoService.java) calls `save` twice in one transaction | [VideoCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/VideoCreateCommandExecutor.java) saves the video and publishes a `VideoCreatedEvent` |
+| Save the video and message | [VideoService](src/test/java/com/filipmikolajzeglen/springdata/VideoService.java) calls `save` twice in one transaction | [VideoCreateCommand.Executor](src/main/java/com/filipmikolajzeglen/example/VideoCreateCommand.java) saves the video and publishes a `VideoCreatedEvent` |
 | List active videos | [VideoRepository](src/test/java/com/filipmikolajzeglen/springdata/VideoRepository.java) returns `VideoSummary` records | [VideoQuery](src/main/java/com/filipmikolajzeglen/example/VideoQuery.java) takes filters and columns, and `all()` returns the list |
 | Count | `countByActiveTrue()` | The same query object with `count()` |
 
@@ -24,7 +50,7 @@ The Spring Data JPA service and repositories use no FMZ imports. They live in te
 
 ### Dynamic search in both implementations
 
-Open **06 Specification i FMZ** in the Polish slide deck. The test adds “Chleb” (25 min) and “Lemoniada” (8 min) to the three videos. Filter for active videos up to and including 12 minutes, longest first. Page 0 contains “Domowa pizza” and “Lemoniada”. Page 1 contains “Apetyt”. There are 3 matches across 2 pages.
+Open **07 Specification i FMZ** in the Polish slide deck. The test adds “Chleb” (25 min) and “Lemoniada” (8 min) to the three videos. Filter for active videos up to and including 12 minutes, longest first. Page 0 contains “Domowa pizza” and “Lemoniada”. Page 1 contains “Apetyt”. There are 3 matches across 2 pages.
 
 **Spring Data JPA**
 
@@ -100,12 +126,11 @@ var query = DatabaseQuery.builder(Video.class)
       .property(Video::getId).optionally().equalTo(id.map(VideoId::value))
       .property(Video::getDuration).optionally().equalTo(duration)
       .property(Video::getActive).optionally().equalTo(active)
-      .orderBy(Video::getTitle, Order.Direction.ASC);
+      .property(Video::getDuration).optionally().lessThanOrEqualTo(maxDuration)
+      .orderBy(Video::getTitle, Order.Direction.ASC)
+      .build();
 
-maxDuration.ifSupplied(limit -> query.withRestriction((cb, root) ->
-      cb.lessThanOrEqualTo(root.<VideoDuration>get("duration"), limit)));
-
-return context.perform(query.build(), resultStrategy);
+return context.perform(query, resultStrategy);
 ```
 
 Omitting `withColumns` or passing `Input.of(List.of())` loads the full entity. Selecting title and duration with `all()` fetches just these columns. Other fields remain null. Duplicate properties fail before SQL. Use `select` for a fixed, nonempty selection. `optionally().columns(columns)` preserves an existing selection on omission or an empty list. Clear it with `selectAll()`. `Input.of(null)` is invalid for columns. For `equalTo` it means SQL `IS NULL`. Partial videos are read-only. Filters and sorting may reference unselected properties.
@@ -212,7 +237,7 @@ var command = VideoCreateCommandDTO.builder()
 return dispatcher.withContext(execution).execute(command);
 ```
 
-[VideoContext](src/main/java/com/filipmikolajzeglen/example/VideoContext.java) declares `CORRELATION_ID` with `ContextKey.forAfterCommit`. When the key is present, [VideoCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/VideoCreateCommandExecutor.java) reads it from `ExecutionContextProvider.current()` in the callback and publishes a local Spring [VideoCreationReceipt](src/main/java/com/filipmikolajzeglen/example/VideoCreationReceipt.java). Rollback, including a failure in the result assembler, discards the callback and the Outbox write.
+[VideoContext](src/main/java/com/filipmikolajzeglen/example/VideoContext.java) declares `CORRELATION_ID` with `ContextKey.forAfterCommit`. When the key is present, [VideoCreateCommand.Executor](src/main/java/com/filipmikolajzeglen/example/VideoCreateCommand.java) reads it from `ExecutionContextProvider.current()` in the callback and publishes a local Spring [VideoCreationReceipt](src/main/java/com/filipmikolajzeglen/example/VideoCreationReceipt.java). Rollback, including a failure in the result assembler, discards the callback and the Outbox write.
 
 The local receipt has no delivery retries. The durable `VideoCreatedEvent` keeps its v1 payload and independent message ID. The Outbox has a separate export policy.
 
@@ -258,7 +283,7 @@ This rule checks the delivery context. A local caller can construct a snapshot. 
 
 ## Transactional outbox
 
-[VideoCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/VideoCreateCommandExecutor.java) saves the row and enqueues a typed event in one transaction. The caller still uses `dispatcher.execute(createDTO)`. An assembler failure rolls back both writes.
+[VideoCreateCommand.Executor](src/main/java/com/filipmikolajzeglen/example/VideoCreateCommand.java) saves the row and enqueues a typed event in one transaction. The caller still uses `dispatcher.execute(createDTO)`. An assembler failure rolls back both writes.
 
 ```java
 var video = context.execute(DatabaseCommand.create(command.newVideo()));
@@ -296,7 +321,7 @@ InboxContext inboxContext()
 }
 ```
 
-[VideoLogCreationCommandExecutor](src/main/java/com/filipmikolajzeglen/example/VideoLogCreationCommandExecutor.java) reads `ExecutionContextProvider.current()` in the receiving transaction. [video-creation-log.sql](src/main/resources/video-creation-log.sql) creates the audit table with one required message UUID and two optional UUIDs. `message_id` comes from the envelope. `correlation_id` and `causation_id` stay null when absent. Redelivery writes no second audit row. The original `video.created.v1` payload stays numeric.
+[VideoLogCreationCommand.Executor](src/main/java/com/filipmikolajzeglen/example/VideoLogCreationCommand.java) reads `ExecutionContextProvider.current()` in the receiving transaction. [video-creation-log.sql](src/main/resources/video-creation-log.sql) creates the audit table with one required message UUID and two optional UUIDs. `message_id` comes from the envelope. `correlation_id` and `causation_id` stay null when absent. Redelivery writes no second audit row. The original `video.created.v1` payload stays numeric.
 
 [VideoUsage](src/test/java/com/filipmikolajzeglen/example/VideoUsage.java) also demonstrates a Kafka consumer. The application uses local Spring delivery by default. Kafka clients are test-scoped, so the example does not require a broker.
 
@@ -323,7 +348,7 @@ EventSubscription<VideoCreatedEvent> videoCreatedSubscription() {
 dispatcher.execute(EventReceiveCommand.of(SUBSCRIBER, message));
 ```
 
-`video-creation-log` identifies the logical subscriber. Inside a new receiver transaction the Inbox inserts `(subscriber_id, message_id)` and the [command executor](src/main/java/com/filipmikolajzeglen/example/VideoLogCreationCommandExecutor.java) inserts an audit row in [video_creation_log](src/main/resources/video-creation-log.sql). There is deliberately no unique constraint on the audit table. The Inbox prevents the repeated insert. A rollback removes both writes.
+`video-creation-log` identifies the logical subscriber. Inside a new receiver transaction the Inbox inserts `(subscriber_id, message_id)` and the [command executor](src/main/java/com/filipmikolajzeglen/example/VideoLogCreationCommand.java) inserts an audit row in [video_creation_log](src/main/resources/video-creation-log.sql). There is deliberately no unique constraint on the audit table. The Inbox prevents the repeated insert. A rollback removes both writes.
 
 [fmz-example.properties](src/main/resources/fmz-example.properties) enables the worker and initializes both FMZ tables and the audit log. Use migrations in a deployed service. Acknowledge the delivery after the receiver commits. For Kafka replace the local transport with [KafkaOutboxSender and KafkaInbox](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence#kafka). Keep the contract, subscription and command.
 

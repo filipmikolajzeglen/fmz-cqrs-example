@@ -54,11 +54,10 @@ public final class VideoQuery extends AutonomousQuery<Video>
             .property(Video::getId).optionally().equalTo(id.map(VideoId::value))
             .property(Video::getDuration).optionally().equalTo(duration)
             .property(Video::getActive).optionally().equalTo(active)
-            .orderBy(Video::getTitle, Order.Direction.ASC);
+            .property(Video::getDuration).optionally().lessThanOrEqualTo(maxDuration)
+            .orderBy(Video::getTitle, Order.Direction.ASC)
+            .build();
 
-      maxDuration.ifSupplied(limit -> query.withRestriction((cb, root) ->
-            cb.lessThanOrEqualTo(root.<VideoDuration>get("duration"), limit)));
-
-      return context.perform(query.build(), resultStrategy);
+      return context.perform(query, resultStrategy);
    }
 }

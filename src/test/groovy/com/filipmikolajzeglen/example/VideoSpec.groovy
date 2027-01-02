@@ -139,6 +139,78 @@ class VideoSpec extends Specification {
             .withTitle(title).withDuration(new VideoDuration(duration)).withActive(Choice.of(active)).build())
    }
 
+   def "Spring discovers a distinct nested Executor for each regular command"() {
+      expect:
+      spring.getBeansOfType(VideoCreateCommand.Executor).size() == 1
+      spring.getBeansOfType(VideoLogCreationCommand.Executor).size() == 1
+      AutonomousCommand.isAssignableFrom(VideoUpdateCommand)
+   }
+
+   def "a catalog lookup distinguishes unique, missing and non-unique matches"() {
+      given:
+      def pizza = create('Domowa pizza', 12)
+      create('Apetyt', 5)
+      def one = VideoQueryDTO.builder().withId(Input.of(pizza.id)).build()
+      def empty = VideoQueryDTO.builder().withDuration(Input.of(new VideoDuration(1))).build()
+      def active = VideoQueryDTO.builder().withActive(Input.of(true)).build()
+
+      expect:
+      dispatcher.perform(one, ResultStrategy.single()).id == pizza.id
+      dispatcher.perform(one, ResultStrategy.optional()).orElseThrow().id == pizza.id
+      dispatcher.perform(empty, ResultStrategy.optional()).isEmpty()
+      dispatcher.perform(empty, ResultStrategy.first()).isEmpty()
+      !dispatcher.perform(empty, ResultStrategy.exist())
+      dispatcher.perform(active, ResultStrategy.first().orderedByDesc('duration')).orElseThrow().id == pizza.id
+
+      when:
+      dispatcher.perform(empty, ResultStrategy.single())
+
+      then:
+      thrown(NoSuchElementException)
+
+      when:
+      dispatcher.perform(active, ResultStrategy.single())
+
+      then:
+      thrown(IllegalStateException)
+
+      when:
+      dispatcher.perform(active, ResultStrategy.optional())
+
+      then:
+      thrown(IllegalStateException)
+   }
+
+   def "the same active videos support a list, existence, count and three kinds of window"() {
+      given:
+      create('Domowa pizza', 12)
+      create('Apetyt', 5)
+      create('Próba', 3, false)
+      def query = VideoQueryDTO.builder().withActive(Input.of(true)).withColumns(Input.of([TITLE])).build()
+
+      expect:
+      dispatcher.perform(query, ResultStrategy.all())*.title == ['Apetyt', 'Domowa pizza']
+      dispatcher.perform(query, ResultStrategy.exist())
+      dispatcher.perform(query, ResultStrategy.count()) == 2L
+
+      when:
+      def page = dispatcher.perform(query, ResultStrategy.paged(0, 1))
+      def slice = dispatcher.perform(query, ResultStrategy.sliced(0, 1))
+      def first = dispatcher.perform(query, ResultStrategy.cursor(1))
+      def next = dispatcher.perform(query, ResultStrategy.cursor(1, first.nextCursor))
+      def back = dispatcher.perform(query, ResultStrategy.cursor(1, next.previousCursor))
+
+      then:
+      page.content*.title == ['Apetyt']
+      page.totalElements == 2 && page.totalPages == 2
+      slice.content*.title == ['Apetyt'] && slice.hasNext
+      first.content*.title == ['Apetyt'] && first.hasNext()
+      next.content*.title == ['Domowa pizza'] && next.hasPrevious()
+      back.content*.title == ['Apetyt']
+      ResultStrategy.paged(0, 1, 12).expand(['Apetyt', 'Domowa pizza']).totalElements == 12
+      dispatcher.perform(query, ResultStrategy.paged(0, 1, 12)).totalElements == 2
+   }
+
    def "Java client creates, updates and reads the full DTO by ID"() {
       when:
       def result = client.createAndUpdate()

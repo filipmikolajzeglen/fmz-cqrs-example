@@ -8,13 +8,39 @@ Autor dodaje film „Domowa pizza” o długości 12 minut. Widz otwiera listę 
 
 **Zmiana kontraktu przykładu.** Uruchom katalog na świeżej bazie demonstracyjnej. Nowe nazwy to `/videos`, `video.v1.Videos`, `title`, `duration` i `video.created.v1`. Zaktualizuj klientów, plik uprawnień i wygenerowane klasy z [videos.proto](src/main/proto/videos.proto). Projekt nie migruje danych ani zaległych zdarzeń poprzedniego przykładu. Filtr `active=true` wybiera widok listy. Sam dostęp do metody wyszukiwania nie ogranicza klienta do aktywnych filmów.
 
+## Gdzie umieścić kod operacji
+
+- Operacja autonomiczna zawiera logikę biznesową i korzysta z kontekstu FMZ. [VideoUpdateCommand](src/main/java/com/filipmikolajzeglen/example/VideoUpdateCommand.java) może wywołać komendę lub zapytanie. [VideoQuery](src/main/java/com/filipmikolajzeglen/example/VideoQuery.java) może wywoływać wyłącznie zapytania. W tej konwencji obie klasy zlecają dostęp do zasobów innym operacjom.
+- Gdy potrzebujemy wstrzykniętej usługi lub bezpośredniego dostępu do zasobu, dane operacji trzymamy w `Command` lub `Query`, a logikę w wykonawcy. W katalogu umieszczamy `Executor` z metodą `execute` wewnątrz komendy. Analogicznie dla własnego zapytania można zagnieździć `Performer` z metodą `perform`. Dispatcher rozpoznaje typ operacji z interfejsu wykonawcy.
+- [VideoCreateCommand.Executor](src/main/java/com/filipmikolajzeglen/example/VideoCreateCommand.java) korzysta z kontekstu i usług Springa. [VideoLogCreationCommand.Executor](src/main/java/com/filipmikolajzeglen/example/VideoLogCreationCommand.java) używa `JdbcTemplate` w transakcji odbiorcy. Spring rejestruje oba zagnieżdżone rekordy przez `@Component`.
+
+W [prezentacji](docs/fmz-cqrs.html) rozdział 13 pokazuje pełne deklaracje klas i rekordów z numerami wierszy. Klawisz `End` prowadzi do animacji od `POST /videos` po zapis w historii. W przykładzie transportem lokalnym jest Spring. Zatwierdzenie filmu i Outboxa umożliwia zwrot HTTP 201 niezależnie od zakończenia dostawy. Test `NetworkAuthorizationTest.authorizedCreateReachesTheHistorySubscriberAfterCommit` sprawdza ten przepływ z testowym źródłem sekretów.
+
+## Dziewięć strategii wyniku
+
+Slajd 31 pokazuje wszystkie strategie dla jednego zapytania z dwoma dopasowaniami. Każdy wiersz odpowiada osobnemu wywołaniu dispatchera. Animacja kolejno podświetla wyniki. Wybierz nazwę strategii, aby zatrzymać się przy jej odpowiedzi.
+
+| Wywołanie | Zastosowanie |
+| --- | --- |
+| `single()` | Dokładnie jedno dopasowanie. Brak lub kilka to błąd. |
+| `optional()` | Zero albo jedno dopasowanie jako `Optional`. Kilka to błąd. |
+| `first()` | Pierwszy wynik według kolejności lub pusty `Optional`. |
+| `all()` | Lista wszystkich dopasowań. |
+| `exist()` | Czy istnieje przynajmniej jedno dopasowanie. |
+| `count()` | Liczba dopasowań jako `long`. |
+| `paged(page, size)` | Numer strony od zera, zawartość, liczba wyników i stron. |
+| `sliced(offset, limit)` | Fragment po pominięciu `offset` wierszy oraz informacja, czy jest następny. |
+| `cursor(limit)` i `cursor(limit, token)` | Okno z kursorami poprzedniej i następnej strony. |
+
+Wariant `paged(page, size, totalCount)` wykorzystuje podaną sumę przy przetwarzaniu listy w pamięci. W `DatabaseQuery` wykonawca JPA sam zlicza wyniki. [VideoSpec](src/test/groovy/com/filipmikolajzeglen/example/VideoSpec.groovy) sprawdza oba przypadki i wszystkie strategie. Dla filtrów zakresowych użyj `lessThan`, `lessThanOrEqualTo`, `greaterThan` lub `greaterThanOrEqualTo`. `optionally()` pomija warunek dla `Input.omitted()`, a dla `Input.of(null)` odrzuca granicę.
+
 ## Spring Data JPA i FMZ na tych samych danych
 
 Z JDK 21, Mavenem, lokalnie zainstalowanymi bibliotekami FMZ i uruchomionym Dockerem wykonaj `mvn test -Dtest=VideoCatalogComparisonTest`. [Test porównawczy](src/test/java/com/filipmikolajzeglen/springdata/VideoCatalogComparisonTest.java) uruchamia oba warianty na tym samym PostgreSQL w osobnych tabelach. Tworzy filmy „Domowa pizza”, „Apetyt” i „Próba”, a następnie ukrywa „Próbę”.
 
 | Operacja | Spring Data JPA | FMZ |
 | --- | --- | --- |
-| Zapis filmu i wiadomości | [VideoService](src/test/java/com/filipmikolajzeglen/springdata/VideoService.java) ma dwie operacje `save` w jednej transakcji | [VideoCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/VideoCreateCommandExecutor.java) zapisuje film i zgłasza `VideoCreatedEvent` |
+| Zapis filmu i wiadomości | [VideoService](src/test/java/com/filipmikolajzeglen/springdata/VideoService.java) ma dwie operacje `save` w jednej transakcji | [VideoCreateCommand.Executor](src/main/java/com/filipmikolajzeglen/example/VideoCreateCommand.java) zapisuje film i zgłasza `VideoCreatedEvent` |
 | Lista aktywnych | [VideoRepository](src/test/java/com/filipmikolajzeglen/springdata/VideoRepository.java) zwraca rekordy `VideoSummary` | [VideoQuery](src/main/java/com/filipmikolajzeglen/example/VideoQuery.java) przyjmuje filtr i wybór kolumn, a `all()` zwraca listę |
 | Licznik | `countByActiveTrue()` | Ten sam obiekt zapytania ze strategią `count()` |
 
@@ -24,7 +50,7 @@ Wariant Spring Data JPA używa zwykłego serwisu i repozytoriów bez importów F
 
 ### Dynamiczne wyszukiwanie w obu wariantach
 
-W spisie treści prezentacji wybierz **06 Specification i FMZ**. Test dodaje do trzech filmów „Chleb” (25 min) i „Lemoniadę” (8 min). Szukamy aktywnych nagrań do 12 minut włącznie, od najdłuższego. Strona 0 zawiera „Domową pizzę” i „Lemoniadę”, a strona 1 tylko „Apetyt”. Łącznie są 3 wyniki i 2 strony.
+W spisie treści prezentacji wybierz **07 Specification i FMZ**. Test dodaje do trzech filmów „Chleb” (25 min) i „Lemoniadę” (8 min). Szukamy aktywnych nagrań do 12 minut włącznie, od najdłuższego. Strona 0 zawiera „Domową pizzę” i „Lemoniadę”, a strona 1 tylko „Apetyt”. Łącznie są 3 wyniki i 2 strony.
 
 **Spring Data JPA**
 
@@ -100,12 +126,11 @@ var query = DatabaseQuery.builder(Video.class)
       .property(Video::getId).optionally().equalTo(id.map(VideoId::value))
       .property(Video::getDuration).optionally().equalTo(duration)
       .property(Video::getActive).optionally().equalTo(active)
-      .orderBy(Video::getTitle, Order.Direction.ASC);
+      .property(Video::getDuration).optionally().lessThanOrEqualTo(maxDuration)
+      .orderBy(Video::getTitle, Order.Direction.ASC)
+      .build();
 
-maxDuration.ifSupplied(limit -> query.withRestriction((cb, root) ->
-      cb.lessThanOrEqualTo(root.<VideoDuration>get("duration"), limit)));
-
-return context.perform(query.build(), resultStrategy);
+return context.perform(query, resultStrategy);
 ```
 
 | Wybór kolumn | Wynik |
@@ -220,7 +245,7 @@ var command = VideoCreateCommandDTO.builder()
 return dispatcher.withContext(execution).execute(command);
 ```
 
-[VideoContext](src/main/java/com/filipmikolajzeglen/example/VideoContext.java) deklaruje `CORRELATION_ID` przez `ContextKey.forAfterCommit`. Gdy klucz jest obecny, [VideoCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/VideoCreateCommandExecutor.java) odczytuje go w `afterCommit` przez `ExecutionContextProvider.current()` i publikuje lokalne zdarzenie Springa [VideoCreationReceipt](src/main/java/com/filipmikolajzeglen/example/VideoCreationReceipt.java). Wycofanie transakcji, również po błędzie assemblera wyniku, anuluje tę operację i zapis do Outboxa.
+[VideoContext](src/main/java/com/filipmikolajzeglen/example/VideoContext.java) deklaruje `CORRELATION_ID` przez `ContextKey.forAfterCommit`. Gdy klucz jest obecny, [VideoCreateCommand.Executor](src/main/java/com/filipmikolajzeglen/example/VideoCreateCommand.java) odczytuje go w `afterCommit` przez `ExecutionContextProvider.current()` i publikuje lokalne zdarzenie Springa [VideoCreationReceipt](src/main/java/com/filipmikolajzeglen/example/VideoCreationReceipt.java). Wycofanie transakcji, również po błędzie assemblera wyniku, anuluje tę operację i zapis do Outboxa.
 
 Lokalne potwierdzenie nie ma ponowień. Trwałe zdarzenie `VideoCreatedEvent` zachowuje format v1 i własny identyfikator wiadomości. O zapisie metadanych w Outboxie decyduje osobna konfiguracja.
 
@@ -266,7 +291,7 @@ Reguła sprawdza kontekst dostarczenia. Lokalny kod może sam zbudować kontekst
 
 ## Transactional Outbox
 
-[VideoCreateCommandExecutor](src/main/java/com/filipmikolajzeglen/example/VideoCreateCommandExecutor.java) zapisuje encję i zleca publikację typowanego zdarzenia w jednej transakcji. Wywołanie `dispatcher.execute(createDTO)` pozostaje takie samo. Błąd assemblera wycofuje oba zapisy.
+[VideoCreateCommand.Executor](src/main/java/com/filipmikolajzeglen/example/VideoCreateCommand.java) zapisuje encję i zleca publikację typowanego zdarzenia w jednej transakcji. Wywołanie `dispatcher.execute(createDTO)` pozostaje takie samo. Błąd assemblera wycofuje oba zapisy.
 
 ```java
 var video = context.execute(DatabaseCommand.create(command.newVideo()));
@@ -304,7 +329,7 @@ InboxContext inboxContext()
 }
 ```
 
-[VideoLogCreationCommandExecutor](src/main/java/com/filipmikolajzeglen/example/VideoLogCreationCommandExecutor.java) odczytuje `ExecutionContextProvider.current()` w transakcji odbiorcy. [video-creation-log.sql](src/main/resources/video-creation-log.sql) tworzy tabelę historii z obowiązkowym identyfikatorem wiadomości i dwoma opcjonalnymi identyfikatorami. `message_id` pochodzi z koperty. Brakujące `correlation_id` i `causation_id` pozostają puste. Ponowna dostawa nie tworzy drugiego wpisu. Treść `video.created.v1` nadal jest liczbą.
+[VideoLogCreationCommand.Executor](src/main/java/com/filipmikolajzeglen/example/VideoLogCreationCommand.java) odczytuje `ExecutionContextProvider.current()` w transakcji odbiorcy. [video-creation-log.sql](src/main/resources/video-creation-log.sql) tworzy tabelę historii z obowiązkowym identyfikatorem wiadomości i dwoma opcjonalnymi identyfikatorami. `message_id` pochodzi z koperty. Brakujące `correlation_id` i `causation_id` pozostają puste. Ponowna dostawa nie tworzy drugiego wpisu. Treść `video.created.v1` nadal jest liczbą.
 
 [VideoUsage](src/test/java/com/filipmikolajzeglen/example/VideoUsage.java) pokazuje też konsumenta Kafki. Domyślnie aplikacja używa lokalnego transportu Springa. Klient Kafki jest zależnością testową, więc przykład nie wymaga brokera.
 
@@ -331,7 +356,7 @@ EventSubscription<VideoCreatedEvent> videoCreatedSubscription() {
 dispatcher.execute(EventReceiveCommand.of(SUBSCRIBER, message));
 ```
 
-`video-creation-log` identyfikuje logicznego odbiorcę. W nowej transakcji odbiorcy Inbox zapisuje parę `(subscriber_id, message_id)`, a [executor komendy](src/main/java/com/filipmikolajzeglen/example/VideoLogCreationCommandExecutor.java) dodaje wpis do [video_creation_log](src/main/resources/video-creation-log.sql). Celowo nie ma tu ograniczenia unikalności na tabeli dziennika. Powtórny zapis blokuje Inbox. Wycofanie transakcji usuwa oba wpisy.
+`video-creation-log` identyfikuje logicznego odbiorcę. W nowej transakcji odbiorcy Inbox zapisuje parę `(subscriber_id, message_id)`, a [executor komendy](src/main/java/com/filipmikolajzeglen/example/VideoLogCreationCommand.java) dodaje wpis do [video_creation_log](src/main/resources/video-creation-log.sql). Celowo nie ma tu ograniczenia unikalności na tabeli dziennika. Powtórny zapis blokuje Inbox. Wycofanie transakcji usuwa oba wpisy.
 
 [fmz-example.properties](src/main/resources/fmz-example.properties) włącza wysyłkę i inicjalizuje obie tabele FMZ oraz dziennik. Przy wdrożeniu użyj migracji. Dostawę potwierdź dopiero po zatwierdzeniu transakcji odbiorcy. Dla Kafki zastąp lokalny transport przez [KafkaOutboxSender i KafkaInbox](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/README.pl.md#kafka). Kontrakt, subskrypcja i komenda pozostają takie same.
 
